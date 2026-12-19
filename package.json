@@ -22,7 +22,11 @@
     "test:chapter": "node tools/chapter-test.mjs",
     "test:map": "node tools/map-test.mjs",
     "test:story": "node tools/night-test.mjs",
-    "test:duet": "node tools/duet-test.mjs"
+    "test:duet": "node tools/duet-test.mjs",
+    "dev:scroll": "vite --port 5189",
+    "build:scroll": "tsc --noEmit && vite build --config vite.scroll.config.mjs",
+    "preview:scroll": "vite preview --config vite.scroll.config.mjs",
+    "test:scroll": "node --experimental-transform-types tools/scroll-test.mjs"
   },
   "dependencies": {
     "phaser": "^3.90.0",

@@ -1,0 +1,29 @@
+# 汴京街市模块
+
+两张透明图集由 Codex 内置 image_gen 根据用户给出的古代市集像素风提示词扩写生成，未引用外部图像。画面以北宋汴京为主题，店面稍带俯视，正面沿横向街道排列。店铺按轮廓分离，人物按步态和身体中心重新排格，所有图块保留原生像素并预留透明间隔。
+
+[坐标文件](../src/scroll/town/tiles.json) 中每行依次为图块左、上、宽、高。绘制以矩形下边中心为锚点，行人、车、船在原图中向右，反向运动时水平翻转。索引从 0 起算。
+
+| 图集                                      | 编号    | 内容                             |
+| ----------------------------------------- | ------- | -------------------------------- |
+| [shops.png](../src/scroll/town/shops.png) | 0、1、2 | 双层杂货铺、茶楼、酒楼           |
+| shops.png                                 | 3、4、5 | 蓝棚布摊、草棚瓷器摊、绿篷蔬果摊 |
+| [folk.png](../src/scroll/town/folk.png)   | 0–3     | 背篓商贩，四帧行走循环           |
+| folk.png                                  | 4–7     | 提篮行人，四帧行走循环           |
+| folk.png                                  | 8       | 满载货箱和麻袋的牛车             |
+| folk.png                                  | 9       | 带篷、帆和船夫的漕船             |
+
+## 商铺生成提示词
+
+pixel art tileset, ancient Chinese market street, tiled roofs, hanging shop banners, stalls with pots and cloth, isometric view, clean outlines, game asset. Northern Song dynasty Bianjing at Qingming, 2.5D side-scrolling street from an elegant Chinese RPG. Absolutely TRANSPARENT background, landscape orientation. Draw exactly SIX isolated building modules, arranged in two rows of three, like a cutout sprite sheet. Full front facades almost parallel to the horizontal game street, very slight 3/4 view showing just a LITTLE side wall on the right. Camera elevated 15 degrees to see the tiled roofs, no sky or horizon. Absolutely LEVEL horizontal shop thresholds. NOT an overhead view. Every module is a separate self-contained cutout from roof ridge to ground. No street or pavement platform under stores, no base tiles, no cast shadows. Proportions and viewpoint consistent. Indoor shadows, crisp dark ink contours, beautiful authentic 16-bit hand placed pixels and clusters, gorgeous colorful details in warm sunlight, jade-gray blue-black traditional Chinese roof tiles, warm ochre and walnut wood storefronts, cream plaster, woven rush sunshades, hanging crimson banners with simple gold emblems. No actual writing, symbols only. No western features or modern fixtures. No people.
+Top row contains three full TALL two-story merchant houses, equal size, standing next to each other without touching. 1. A bustling general store with a long second-floor wooden balcony, handsome ridged dark tiled roof with slightly curled eaves, red lanterns, baskets of produce in front under faded ochre awning. 2. Delightful riverside tea house with wide open wooden window lattice, second-story porch, cream plaster, tables with tea service, pale jade fabric banner. 3. Tall wine tavern with a broad dark blue tiled roof, red-brown timber rails, large wine jars, dark red hanging banners and lanterns.
+Bottom row three SEPARATE smaller market stalls. 4. blue striped awning fabric vendor stall with brilliant hanging red, turquoise and yellow silk bolts. 5. Straw canopy pottery stall full of Song celadon pots, large brown urns and white ceramic bowls. 6. Green canopy food greengrocer stall with open baskets of greens and fruits and crates.
+Each of these six modules is an island of pixels with generous fully transparent breathing room on all 4 sides, isolated, NO overlap or cropping. Do not draw any road, sidewalk, shadows or people. No separate props or floating objects. No UI, grid, frames, captions or signage text.
+
+## 行人和车船生成提示词
+
+A polished, richly colored 16-bit pixel art sprite sheet for a 2.5D Song Dynasty Chinese market street side-scroller based in Bianjing at Qingming. TRANSPARENT background. Clean dark contour, clear pixel clusters, lively silhouettes, warm light, high-detail boutique Chinese pixel art game. Realistic adult proportions, not chibi. Camera looks slightly down from 15 degrees, side view, all walking and moving to the RIGHT. Dark outlines, warm sienna light, faded blue, ochre and celadon clothes. Landscape arrangement approx 3:2. EXACTLY TEN SEPARATE SPRITES ARRANGED IN 3 DISTINCT ROWS: top row four walking poses, middle row another four walking poses, bottom row two larger vehicles. Every full subject must be isolated by generous transparent space from all others and canvas edges. No floor, no shadows, no badges, absolutely no words or characters, no frames, no numbers or labels.
+TOP ROW 4 frames of the same ancient Chinese merchant walking toward RIGHT. Wears a wide straw hat, indigo tunic, gray hemp trousers, cloth shoes, carries a small brown woven basket on his back. Arms swing in a relaxed walk cycle. Pose 1 near leg steps forward, far leg back. Pose 2 feet passing. Pose 3 far leg steps forward, near leg back. Pose 4 feet passing on opposite side.
+MIDDLE ROW 4 frames of the same young adult woman of Northern Song dynasty walking to the RIGHT, black hair gathered in a double bun with small hairpin, light ochre cross-collar jacket and soft jade long skirt, holding a small shopping basket in one hand. Relaxed walk cycle, near leg forward, feet together, far leg forward, feet together; different arm swing in each. Same body height as the man in top row.
+BOTTOM ROW EXACTLY TWO WIDE sprites with ample space between. On left half 1 large full side-view ox cart pulled toward RIGHT by a single brown ox with curved horns, wooden spoked wheel cart laden with burlap grain sacks and boxes, traditional yoke. Ox and entire cart connected and clearly visible. On right half 1 large entire traditional Chinese Song dynasty river cargo BOAT heading RIGHT with arched bamboo canopy, short central mast, partly unfurled cream reed sail over warm dark timber hull and seated boatman in straw hat. NO WATER, no scenery, show the entire wooden hull from bow to stern. No western ships.
+Separate ten sprites, all isolated with transparent gutters, no overlap, no cropping.

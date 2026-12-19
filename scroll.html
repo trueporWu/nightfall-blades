@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+    />
+    <meta name="theme-color" content="#191918" />
+    <title>汴京侠影 · 清明上河图</title>
+  </head>
+  <body>
+    <main id="screen" data-view="home">
+      <canvas
+        id="world"
+        width="1920"
+        height="1080"
+        aria-label="清明上河图横版战场"
+      ></canvas>
+      <section id="home">
+        <div class="mast">
+          <div class="eyebrow"><i></i>清明上河图<i></i></div>
+          <h1>汴京侠影</h1>
+          <b class="seal">北宋</b>
+        </div>
+        <nav>
+          <button class="primary" id="start" data-icon="swords">
+            开始游戏
+          </button>
+          <button id="levels" data-icon="mountain">关卡选择</button>
+          <button id="gallery" data-icon="scroll">长卷鉴赏</button>
+          <button id="help" data-icon="book">操作指南</button>
+        </nav>
+        <div class="petals"></div>
+      </section>
+      <section id="play" hidden>
+        <div id="hud">
+          <div id="life">
+            <b id="weapon">刀</b>
+            <div>
+              <div class="life-label">
+                <span>气血</span><span id="hp"></span>
+              </div>
+              <div class="meter"><i id="health"></i></div>
+              <div class="meter dash"><i id="energy"></i></div>
+            </div>
+          </div>
+          <div class="place">
+            <span id="chapter"></span><strong id="place"></strong>
+            <div id="dots"></div>
+          </div>
+          <button
+            id="pause"
+            class="square"
+            data-icon="pause"
+            aria-label="暂停"
+            title="暂停 Esc"
+          ></button>
+        </div>
+        <button
+          id="compare"
+          class="square"
+          data-icon="scroll"
+          aria-label="对照原画"
+          title="对照原画 V"
+        ></button>
+        <div id="leader" hidden>
+          <div id="enemy"></div>
+          <div class="meter"><i></i></div>
+        </div>
+        <div id="tips">
+          <span><kbd>WASD</kbd> 走位</span><span><kbd>空格</kbd> 跳跃</span
+          ><span><kbd>F</kbd> 连击</span><span><kbd>G</kbd> 重击</span
+          ><span><kbd>Shift</kbd> 闪避</span
+          ><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 刀剑拳</span>
+        </div>
+        <div id="pad">
+          <div>
+            <button data-hold="away" aria-label="向远处走">▲</button
+            ><button data-hold="near" aria-label="向近处走">▼</button
+            ><button data-hold="left" aria-label="向左">◀</button
+            ><button data-hold="right" aria-label="向右">▶</button>
+          </div>
+          <div>
+            <button data-hold="change">换</button
+            ><button data-hold="dodge">闪</button
+            ><button data-hold="jump">跳</button
+            ><button data-hold="heavy">重</button
+            ><button data-hold="light">攻</button>
+          </div>
+        </div>
+        <span id="status" class="sr" role="status"></span>
+      </section>
+      <section id="appreciate" hidden>
+        <header>
+          <h2>清明上河图</h2>
+          <p>北宋　张择端　·　北京故宫博物院藏</p>
+        </header>
+        <div class="scroll-frame">
+          <div id="unroll" aria-label="拖动任意一幅，同步浏览两幅画卷">
+            <div class="roll">
+              <img
+                id="original"
+                alt="从右端郊外到左端城内的清明上河图全卷"
+                draggable="false"
+              />
+              <div id="strip" role="img" aria-label="十关实战街景"></div>
+            </div>
+          </div>
+          <span class="print">原图</span
+          ><span class="print" id="variant">实战街景</span>
+        </div>
+        <div class="slider">
+          <button id="end" data-icon="left">卷尾</button>
+          <input
+            type="range"
+            min="0"
+            max="10000"
+            value="10000"
+            aria-label="两幅画卷的同步位置"
+          />
+          <button id="begin" data-icon="left">卷首</button>
+        </div>
+        <div class="legend">
+          <span id="caption"></span
+          ><span>拖动任意画面同步浏览　·　← → 微调</span>
+        </div>
+      </section>
+      <section id="veil" hidden>
+        <article role="dialog" aria-modal="true" aria-labelledby="heading">
+          <button
+            id="close"
+            class="square"
+            aria-label="返回"
+            data-icon="close"
+          ></button>
+          <h2 id="heading"></h2>
+          <div id="body"></div>
+        </article>
+      </section>
+      <aside>
+        <button
+          class="square"
+          id="back"
+          hidden
+          aria-label="返回标题"
+          data-icon="close"
+        ></button>
+        <button
+          class="square"
+          id="audio"
+          data-icon="audio"
+          title="声音"
+          aria-label="声音"
+        ></button>
+        <button
+          class="square"
+          id="fullscreen"
+          data-icon="expand"
+          aria-label="全屏"
+          title="全屏"
+        ></button>
+      </aside>
+      <div id="loading" hidden role="status">正在展开画卷…</div>
+    </main>
+    <script type="module" src="./src/scroll/main.ts"></script>
+  </body>
+</html>
