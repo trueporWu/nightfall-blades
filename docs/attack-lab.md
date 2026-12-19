@@ -35,6 +35,7 @@
 
 - 原刀赤焰、影卫和竹林使用 [Linzaer/nightfall-blades](https://github.com/Linzaer/nightfall-blades) 原项目素材。
 - 直剑为独立生成的蓝白衣原创剑士，使用细长、笔直、双刃的中式剑。图集 `public/art/lab/sword.png` 依次保存待机、移动、横向伸剑、举剑、收势、上挑、下劈和受击八种动作。透明分割并重新打包保留了角色像素比例和完整剑尖。
+- 重剑劈另使用 `public/art/lab/sword-heavy.png` 的挥剑中段、平斜收势两张姿势。原版重劈的相同时间轴驱动剑刃从高位划向目标腰部，PixelFX heavy-cleave 可通过 `endHeight` 抬高弧线终点及其爆发位置，形成劈过身体的剑光。
 - 拳术为独立生成的绿衣徒手武者。图集 `public/art/lab/fist.png` 依次包含待机、移动、蓄势、直拳、摆拳、升龙拳、双掌推击和受击八种姿势。
 - 原始生成素材采用两行四列侧身向右透明图集。对长剑因姿势宽度造成的投影重叠，`tools/lab-atlas.mjs` 支持指定原图，按八个透明连通轮廓重新打包；也可仅根据已打包的图片重新计算透明包围盒。各姿势使用统一的身体比例及单独脚底锚点。
 
@@ -43,6 +44,7 @@
 ```sh
 node tools/lab-atlas.mjs sword
 node tools/lab-atlas.mjs fist
+node tools/lab-atlas.mjs sword-heavy
 ```
 
 实验素材与原项目素材用于本 fork 的非商业技术实验，原项目素材及第三方音频授权见 [ASSETS.md](../ASSETS.md)。

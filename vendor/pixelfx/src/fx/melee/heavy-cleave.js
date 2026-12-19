@@ -18,6 +18,7 @@ export const meta = {
   options: {
     palette: ["#2a0c10", "#5c1414", "#a3241a", "#e0481c", "#ff8a2a", "#ffc23d", "#fff0a0", "#ffffff"],
     stone: "#4a3f69",
+    endHeight: 0,
     seed: 5,
   },
 };
@@ -53,12 +54,15 @@ const passedAt = (f) => RAISE + SWING * Math.sqrt(clamp(f)); // when the edge pa
 export function create(o) {
   const C = fit(o.palette, 8), n = C.length, R = new Rng(o.seed), st = stone(o.stone), floor = () => 0;
   const ps = new Particles({ rng: R, ground: floor, sparks: [C[6], C[5], C[4], C[3]] }), bits = new Bits({ ground: floor }), lights = new Lights();
-  // the arc: from behind the head, over the top, down into the floor in front
+  // The same overhead sweep can end at the floor or across an opponent's body.
+  const elevatedCut = o.endHeight > 0;
+  const endY = elevatedCut ? -o.endHeight : -0.5;
   const A = swing({ cx: 3, cy: -22, R: 37, sy: 0.88, rot: 0.32, a0: -2.45, dir: 1 });
   let U1 = 0;
-  while (onSwing(A, A.R, U1)[1] < -0.5 && U1 < 4) U1 += 0.005;
+  while (onSwing(A, A.R, U1)[1] < endY && U1 < 4) U1 += 0.005;
   const E = { ...A, R: A.R * 0.76 }, W = 16, WE = 5;
-  const [X] = onSwing(A, A.R - 2, U1), GLINT = onSwing(A, A.R - 3, 0);
+  const [X, tipY] = onSwing(A, A.R - 2, U1), GLINT = onSwing(A, A.R - 3, 0);
+  const impactY = elevatedCut ? tipY : -1;
   const lines = cracks(R, X, 4, 40, 7, 0.4);
   // the impact star: long spikes along the floor, shorter ones up
   const spikes = [-Math.PI, -2.7, -2.15, -1.62, -1.05, -0.45, 0].map((a, i) => ({ a: a + R.range(-0.08, 0.08), len: (i === 0 || i === 6 ? 20 : i === 3 ? 15 : 9) + R.range(0, 4), w: 1.6 + R.range(0, 0.6) }));
@@ -97,32 +101,34 @@ export function create(o) {
       }
       if (!hit && t >= HIT) {
         hit = true;
-        lights.add(X, -6, 26, WHITE, 0.9, 0.1);
-        lights.add(X, -12, 64, C[4], 0.5, 0.8);
+        lights.add(X, impactY - 5, 26, WHITE, 0.9, 0.1);
+        lights.add(X, impactY - 11, 64, C[4], 0.5, 0.8);
         // sparks fan up off the floor, most of them forward
         for (let i = 0; i < 26; i++) {
           const a = -Math.PI / 2 + R.range(-1.2, 1.35), sp = R.range(140, 360);
-          ps.spawn(P.SPARK, X, -1, Math.cos(a) * sp, Math.sin(a) * sp - 40, R.range(0.15, 0.5));
+          ps.spawn(P.SPARK, X, impactY, Math.cos(a) * sp, Math.sin(a) * sp - 40, R.range(0.15, 0.5));
         }
-        // dust rolls out both ways along the floor
-        for (let i = 0; i < 20; i++) {
-          const s = i % 2 ? -1 : 1;
-          ps.spawn(P.SMOKE, X + s * R.range(0, 8), -R.range(2, 6), s * R.range(45, 135), -R.range(2, 12), R.range(1.0, 1.45), st.dust, R.range(5, 8.5), R.range(0, 0.07), PF.BIG);
+        if (!elevatedCut) {
+          // dust rolls out both ways along the floor
+          for (let i = 0; i < 20; i++) {
+            const s = i % 2 ? -1 : 1;
+            ps.spawn(P.SMOKE, X + s * R.range(0, 8), -R.range(2, 6), s * R.range(45, 135), -R.range(2, 12), R.range(1.0, 1.45), st.dust, R.range(5, 8.5), R.range(0, 0.07), PF.BIG);
+          }
+          for (let i = 0; i < 4; i++) ps.spawn(P.SMOKE, X + R.range(-4, 4), -R.range(3, 8), R.range(-15, 15), -R.range(40, 90), R.range(1.0, 1.45), st.dust, R.range(4, 6.5), R.range(0.02, 0.1), PF.BIG);
+          for (let i = 0; i < 8; i++) ps.spawn(P.DUST, X + R.range(-4, 4), -R.range(1, 4), R.range(-60, 60), -R.range(8, 30), R.range(0.35, 0.7), st.dust, R.range(2, 3.5));
+          // grit and a few stones thrown up, forward
+          for (let i = 0; i < 44; i++) {
+            const a = -Math.PI / 2 + R.range(-0.7, 1.0), sp = R.range(60, 230);
+            ps.spawn(P.GRIT, X + R.range(-3, 3), -1, Math.cos(a) * sp, Math.sin(a) * sp, R.range(1.0, 1.5), R.pick([st.light, st.body, st.body, st.shade]), R.chance(0.35) ? 2 : 1);
+          }
+          for (let i = 0; i < 6; i++)
+            bits.add({ kind: B.CHUNK, x: X + R.range(-3, 3), y: -2, vx: R.range(-50, 110), vy: -R.range(120, 260), g: 1, drag: 0.4, bounce: 0.3, life: R.range(1.15, 1.5), a: R.range(0, TAU), va: R.range(-14, 14), s: R.int(1, 2) });
+          // embers lift off the cut
+          for (let i = 0; i < 16; i++) ps.spawn(P.EMBER, X + R.range(-8, 8), -R.range(1, 6), R.range(-50, 60), -R.range(30, 110), R.range(0.7, 1.5), C[4], R.range(1, 2));
         }
-        for (let i = 0; i < 4; i++) ps.spawn(P.SMOKE, X + R.range(-4, 4), -R.range(3, 8), R.range(-15, 15), -R.range(40, 90), R.range(1.0, 1.45), st.dust, R.range(4, 6.5), R.range(0.02, 0.1), PF.BIG);
-        for (let i = 0; i < 8; i++) ps.spawn(P.DUST, X + R.range(-4, 4), -R.range(1, 4), R.range(-60, 60), -R.range(8, 30), R.range(0.35, 0.7), st.dust, R.range(2, 3.5));
-        // grit and a few stones thrown up, forward
-        for (let i = 0; i < 44; i++) {
-          const a = -Math.PI / 2 + R.range(-0.7, 1.0), sp = R.range(60, 230);
-          ps.spawn(P.GRIT, X + R.range(-3, 3), -1, Math.cos(a) * sp, Math.sin(a) * sp, R.range(1.0, 1.5), R.pick([st.light, st.body, st.body, st.shade]), R.chance(0.35) ? 2 : 1);
-        }
-        for (let i = 0; i < 6; i++)
-          bits.add({ kind: B.CHUNK, x: X + R.range(-3, 3), y: -2, vx: R.range(-50, 110), vy: -R.range(120, 260), g: 1, drag: 0.4, bounce: 0.3, life: R.range(1.15, 1.5), a: R.range(0, TAU), va: R.range(-14, 14), s: R.int(1, 2) });
-        // embers lift off the cut
-        for (let i = 0; i < 16; i++) ps.spawn(P.EMBER, X + R.range(-8, 8), -R.range(1, 6), R.range(-50, 60), -R.range(30, 110), R.range(0.7, 1.5), C[4], R.range(1, 2));
       }
       // the cracks breathe embers while they're hot
-      if (hit && t < HIT + 0.6 && R.chance(0.12)) {
+      if (!elevatedCut && hit && t < HIT + 0.6 && R.chance(0.12)) {
         const c = R.pick(lines), pt = R.pick(c.pts);
         ps.spawn(P.EMBER, pt[0], pt[1] - 1, R.range(-12, 12), -R.range(20, 50), R.range(0.5, 0.9), C[4], 1);
       }
@@ -137,7 +143,7 @@ export function create(o) {
     },
     drawBack(p) {
       const q = t - HIT;
-      if (q >= 0) {
+      if (!elevatedCut && q >= 0) {
         // the floor under the blade: white hot, cooling through the ramp to soot
         const fade = 1 - smooth(1.0, 1.5, q);
         for (let y = 0; y <= 2; y++)
@@ -162,7 +168,7 @@ export function create(o) {
         sparkle(p, GLINT[0], GLINT[1], 1 + 7 * g, C[6], C[4], 0.5);
         p.glow(GLINT[0], GLINT[1], 22, C[4], 0.3 * g);
       }
-      if (q >= 0) {
+      if (!elevatedCut && q >= 0) {
         // cracks race out from the cut and split down into the floor: white hot, cooling down the ramp to dark
         const heat = Math.pow(clamp(1 - q / 1.2), 1.2), fade = 1 - smooth(1.15, 1.5, q);
         for (const c of lines) {
@@ -190,16 +196,16 @@ export function create(o) {
         p.glow(x, y, 40, C[4], 0.5);
       }
       // the white slam: an impact star flat on the floor, then slivers flying off and a hot pool
-      if (q >= 0 && q < 0.035) star(p, X, -1, spikes, 1, 1, WHITE, C[6], C[7], C[5]);
-      else if (q >= 0.035 && q < 0.07) star(p, X, -1, spikes, 1.25, 0.55, C[7], C[6], C[6], C[4]);
+      if (q >= 0 && q < 0.035) star(p, X, impactY, spikes, 1, 1, WHITE, C[6], C[7], C[5]);
+      else if (q >= 0.035 && q < 0.07) star(p, X, impactY, spikes, 1.25, 0.55, C[7], C[6], C[6], C[4]);
       if (q >= 0.05 && q < 0.16) {
         const k = (q - 0.05) / 0.11;
-        for (const s of shards) sliver(p, X, -1, s.a, s.r + s.v * (q - 0.05), s.arc * (1 - 0.4 * k), k < 0.4 ? C[6] : k < 0.7 ? C[5] : C[4], 1 - k);
+        for (const s of shards) sliver(p, X, impactY, s.a, s.r + s.v * (q - 0.05), s.arc * (1 - 0.4 * k), k < 0.4 ? C[6] : k < 0.7 ? C[5] : C[4], 1 - k);
       }
       if (q >= 0 && q < 0.2) {
         const pop = Math.exp(-q / 0.05);
-        p.glow(X, -6, 30, C[5], 0.8 * pop);
-        p.glow(X, -2, 10, WHITE, 0.7 * pop);
+        p.glow(X, impactY - 5, 30, C[5], 0.8 * pop);
+        p.glow(X, impactY - 1, 10, WHITE, 0.7 * pop);
       }
       for (const b of bits.list) rock(p, b, st);
       ps.draw(p, "front");

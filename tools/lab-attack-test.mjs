@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createFx, createFrame } from "pixelfx";
+import * as heavyCleave from "pixelfx/fx/melee/heavy-cleave";
 import { Swing } from "../src/swing.ts";
 import {
   moves,
@@ -181,6 +183,31 @@ for (let index = 0; index < 4; index++) {
     );
   }
 }
+
+// A sword cleave must swing through the target instead of reusing the
+// ordinary thrust and ground-facing pose at the contact beat.
+const swordHeavy = moves.find((move) => move.id === "sword-heavy");
+assert.ok(swordHeavy);
+assert.equal(samplePose(swordHeavy, swordHeavy.wind - 5), "cleaveMid");
+assert.equal(samplePose(swordHeavy, swordHeavy.wind), "cleaveFinish");
+assert.equal(swordHeavy.strikes[0].effect.trail, "heavy");
+assert.equal(swordHeavy.strikes[0].effect.options?.endHeight, 24);
+const bladeHeavy = moves.find((move) => move.id === "blade-heavy");
+assert.equal(samplePose(bladeHeavy, bladeHeavy.wind), "downslash");
+
+function cleavePixels(options) {
+  const frame = createFrame(200, 130);
+  const fx = createFx(heavyCleave, { x: 70, y: 90, seed: 5, ...options });
+  fx.update(0.38);
+  fx.draw(frame);
+  return frame.color;
+}
+const floorCut = cleavePixels({ endHeight: 0 });
+const bodyCut = cleavePixels({ endHeight: 24 });
+assert.deepEqual(floorCut, cleavePixels({}), "original ground cleave default");
+assert.ok(floorCut.slice(89 * 200).some(Boolean), "blade reaches the floor");
+assert.ok(!bodyCut.slice(89 * 200).some(Boolean), "sword arc crosses the body");
+assert.ok(bodyCut.slice(25 * 200, 89 * 200).some(Boolean), "visible sword arc");
 console.log(
   "Attack lab: 12 moves, direct Ember Swing timing/phase/offset, one-hit cuts and mirrored reach passed.",
 );

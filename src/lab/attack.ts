@@ -1,5 +1,5 @@
 import { Swing } from "../swing.ts";
-import type { Effect } from "../fx";
+import type { Effect, EffectOptions } from "../fx";
 
 export type Weapon = "blade" | "sword" | "fist";
 export type Pose = string;
@@ -29,7 +29,7 @@ export type StrikeEffect = {
   offset: Point;
   impactOffset: Point;
   impactAge: number;
-  options?: { reach?: number; radius?: number; palette?: string[] };
+  options?: EffectOptions;
 };
 
 export type Strike = {
@@ -223,10 +223,12 @@ const profiles: Record<Weapon, readonly [Variant, Variant, Variant, Variant]> =
       },
       {
         label: "重击 · 重剑劈",
-        poses: bladePoses,
+        // Use the same Swing frame phases, but assign sword poses showing a
+        // continuous cutting arc instead of the ordinary extended thrust pose.
+        poses: { ...bladePoses, 2: "cleaveMid", 12: "cleaveFinish" },
         damage: 39,
-        trajectory: arc(30, -62, 132, 81, -115, 84),
-        effect: steelEffect("heavy", 1, true),
+        trajectory: arc(30, -62, 132, 81, -115, 14),
+        effect: steelEffect("heavy", 1, true, { endHeight: 24 }),
       },
     ],
     fist: [

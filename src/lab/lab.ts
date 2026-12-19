@@ -1,5 +1,6 @@
 import "./lab.css";
 import swordAtlas from "./sword-atlas.json";
+import swordHeavyAtlas from "./sword-heavy-atlas.json";
 import fistAtlas from "./fist-atlas.json";
 import { bladeSound, sound, scoreMode, unlock } from "../sound";
 import { art, backdrop, sprite } from "../render";
@@ -65,6 +66,7 @@ const directionButtons = Array.from(
 const fx = new Effects();
 
 let swordArt: HTMLImageElement;
+let swordHeavyArt: HTMLImageElement;
 let fistArt: HTMLImageElement;
 const bladePoses: Record<string, number> = {
   idle: 0,
@@ -103,6 +105,7 @@ const fistPoses: Record<string, number> = {
 // A pose is anchored to the midpoint of the supporting feet. Keep the idle
 // height as the scale reference even when the fighter crouches or reaches.
 const swordPivots = [0.47, 0.56, 0.31, 0.5, 0.62, 0.33, 0.34, 0.53];
+const swordHeavyPivots = [0.44, 0.33];
 const fistPivots = [0.47, 0.54, 0.51, 0.45, 0.45, 0.43, 0.47, 0.47];
 
 async function image(path: string) {
@@ -120,6 +123,9 @@ async function loadArt() {
     image("art/lab/sword.png").then((img) => {
       swordArt = img;
     }),
+    image("art/lab/sword-heavy.png").then((img) => {
+      swordHeavyArt = img;
+    }),
     image("art/lab/fist.png").then((img) => {
       fistArt = img;
     }),
@@ -132,14 +138,34 @@ function customSprite(
   dir: number,
   mode: "sword" | "fist",
 ) {
-  const sheet = mode === "sword" ? swordArt : fistArt;
-  const atlas = mode === "sword" ? swordAtlas : fistAtlas;
+  const heavyPose =
+    mode === "sword"
+      ? pose === "cleaveMid"
+        ? 0
+        : pose === "cleaveFinish"
+          ? 1
+          : -1
+      : -1;
+  const heavy = heavyPose >= 0;
+  const sheet = heavy ? swordHeavyArt : mode === "sword" ? swordArt : fistArt;
+  const atlas = heavy
+    ? swordHeavyAtlas
+    : mode === "sword"
+      ? swordAtlas
+      : fistAtlas;
   const poses = mode === "sword" ? swordPoses : fistPoses;
-  const pivots = mode === "sword" ? swordPivots : fistPivots;
-  const id = poses[pose] ?? 0;
+  const pivots = heavy
+    ? swordHeavyPivots
+    : mode === "sword"
+      ? swordPivots
+      : fistPivots;
+  const id = heavy ? heavyPose : (poses[pose] ?? 0);
   const [sx, sy, sw, sh] = atlas[id];
+  // The supplementary close-up sheet was generated at twice the base atlas
+  // scale; normalize it to the same body proportions as the ordinary sword.
   const scale =
-    (SOURCE_HEIGHT / atlas[0][3]) * (mode === "sword" && id === 3 ? 1.18 : 1);
+    (SOURCE_HEIGHT / (heavy ? swordAtlas[0][3] * 2 : atlas[0][3])) *
+    (mode === "sword" && !heavy && id === 3 ? 1.18 : 1);
   c.save();
   c.translate(Math.round(position.x), Math.round(position.y));
   c.scale(dir, 1);

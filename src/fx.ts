@@ -218,6 +218,7 @@ export type Effect = keyof typeof modules;
 export type EffectOptions = {
   reach?: number;
   radius?: number;
+  endHeight?: number;
   palette?: string[];
 };
 type Instance = {

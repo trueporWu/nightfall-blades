@@ -3,8 +3,13 @@ import { writeFileSync } from "node:fs";
 import sharp from "sharp";
 
 const weapon = process.argv[2] ?? "fist";
-assert(["fist", "sword"].includes(weapon), "Expected fist or sword");
+assert(
+  ["fist", "sword", "sword-heavy"].includes(weapon),
+  "Expected fist, sword or sword-heavy",
+);
 const output = `public/art/lab/${weapon}.png`;
+const rowCount = weapon === "sword-heavy" ? 1 : 2;
+const columnCount = weapon === "sword-heavy" ? 2 : 4;
 
 // Long straight swords can project into the adjoining column. When given a
 // source sheet, separate its eight alpha-connected figures and repack them
@@ -39,7 +44,11 @@ async function repack(source) {
       right = Math.max(right, x + 1);
       bottom = Math.max(bottom, y + 1);
       for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++)
-        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+        for (
+          let nx = Math.max(0, x - 1);
+          nx <= Math.min(width - 1, x + 1);
+          nx++
+        ) {
           const q = ny * width + nx;
           if (!ids[q] && data[4 * q + 3] > 5) {
             ids[q] = id;
@@ -49,19 +58,30 @@ async function repack(source) {
     }
     if (count > size / 200) components.push({ id, left, top, right, bottom });
   }
-  assert.equal(components.length, 8, "Expected eight separated character silhouettes");
+  assert.equal(
+    components.length,
+    rowCount * columnCount,
+    "Unexpected number of character silhouettes",
+  );
   components.sort((a, b) => a.top + a.bottom - b.top - b.bottom);
-  const rows = [components.slice(0, 4), components.slice(4)].map((row) =>
-    row.sort((a, b) => a.left - b.left),
+  const rows = Array.from({ length: rowCount }, (_, index) =>
+    components
+      .slice(index * columnCount, (index + 1) * columnCount)
+      .sort((a, b) => a.left - b.left),
   );
   const gap = 12;
   const rowHeight = rows.map((row) =>
     Math.max(...row.map((r) => r.bottom - r.top)),
   );
   const packedWidth = Math.max(
-    ...rows.map((row) => row.reduce((sum, r) => sum + r.right - r.left + gap, gap)),
+    ...rows.map((row) =>
+      row.reduce((sum, r) => sum + r.right - r.left + gap, gap),
+    ),
   );
-  const packedHeight = rowHeight[0] + rowHeight[1] + 3 * gap;
+  const packedHeight = rowHeight.reduce(
+    (sum, height) => sum + height,
+    gap * (rowCount + 1),
+  );
   const packed = Buffer.alloc(packedWidth * packedHeight * 4);
   let y = gap;
   for (const [rowIndex, row] of rows.entries()) {
@@ -72,7 +92,8 @@ async function repack(source) {
         for (let sx = r.left; sx < r.right; sx++) {
           const pixel = sy * width + sx;
           if (ids[pixel] !== r.id) continue;
-          const dest = ((destY + sy - r.top) * packedWidth + x + sx - r.left) * 4;
+          const dest =
+            ((destY + sy - r.top) * packedWidth + x + sx - r.left) * 4;
           data.copy(packed, dest, pixel * 4, pixel * 4 + 4);
         }
       x += r.right - r.left + gap;
@@ -115,7 +136,11 @@ const rows = runs(height, (y) => {
   for (let x = 0; x < width; x++) if (opaque(x, y)) return true;
   return false;
 });
-assert.equal(rows.length, 2, "Expected two separated sprite rows");
+assert.equal(
+  rows.length,
+  rowCount,
+  "Unexpected number of separated sprite rows",
+);
 
 const frames = [];
 for (const [top, bottom] of rows) {
@@ -123,7 +148,11 @@ for (const [top, bottom] of rows) {
     for (let y = top; y < bottom; y++) if (opaque(x, y)) return true;
     return false;
   });
-  assert.equal(columns.length, 4, "Expected four separated sprites per row");
+  assert.equal(
+    columns.length,
+    columnCount,
+    "Unexpected number of sprites per row",
+  );
   for (const [left, right] of columns) {
     let yMin = bottom;
     let yMax = top;
