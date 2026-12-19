@@ -124,7 +124,7 @@ const staffPoses: Record<string, number> = {
   sweepPrep: 1,
   sweepCut: 2,
   sweepEnd: 3,
-  riseCut: 4,
+  thrustCut: 4,
   highPrep: 5,
   chopCut: 6,
   chopEnd: 7,
@@ -151,14 +151,14 @@ const fistRunPivots: readonly [number, number][] = [
   [0.59, 0.995],
 ];
 const staffPivots: readonly [number, number][] = [
-  [0.463, 0.995],
-  [0.577, 0.995],
-  [0.43, 0.995],
-  [0.592, 0.995],
-  [0.378, 0.995],
-  [0.526, 0.995],
-  [0.405, 0.995],
-  [0.378, 0.995],
+  [0.467, 0.995],
+  [0.568, 0.995],
+  [0.424, 0.995],
+  [0.589, 0.995],
+  [0.35, 0.995],
+  [0.498, 0.995],
+  [0.406, 0.995],
+  [0.384, 0.995],
 ];
 const staffRunPivots: readonly [number, number][] = [
   [0.422, 0.995],
@@ -576,6 +576,7 @@ function spray(
   dir: number,
   color: string,
   count: number,
+  accent = "#fff3bd",
 ) {
   for (let i = 0; i < count; i++)
     fragments.push({
@@ -584,7 +585,7 @@ function spray(
       vx: (Math.random() - 0.32) * dir * 480,
       vy: -Math.random() * 295 - 34,
       t: 0.24 + Math.random() * 0.35,
-      color: i % 4 ? color : "#fff3bd",
+      color: i % 4 ? color : accent,
     });
   if (fragments.length > 240) fragments.splice(0, fragments.length - 240);
 }
@@ -785,7 +786,8 @@ function contact(run: ActiveMove, strike: Strike) {
   target.dead = target.hp === 0 ? 1300 : 0;
   freeze = feedback.stop ? Math.max(freeze, strike.hitstop) : freeze;
   if (!groundDamage) impulse = run.dir * strike.impulse;
-  kick(strike.launch ? 4 : 1, run.dir);
+  const staff = weapon === "staff";
+  kick(strike.launch ? (staff ? 5 : 4) : staff ? 2.5 : 1, run.dir);
   if (strike.launch) impactZoom = Math.max(impactZoom, 1);
   const color = weaponColors[weapon];
   fx.add(
@@ -799,18 +801,20 @@ function contact(run: ActiveMove, strike: Strike) {
   lights.push({
     x: target.x,
     y: target.y - target.lift - 60,
-    t: 0.15,
-    radius: strike.launch ? 135 : 110,
-    color,
+    t: staff ? 0.1 : 0.15,
+    radius: staff ? (strike.launch ? 95 : 72) : strike.launch ? 135 : 110,
+    color: staff ? "#b29b76" : color,
   });
   spray(
     target.x,
     target.y - target.lift - 50,
     run.dir,
-    color,
-    strike.launch ? 20 : 8,
+    staff ? "#867c6a" : color,
+    staff ? (strike.launch ? 14 : 6) : strike.launch ? 20 : 8,
+    staff ? "#b7ad94" : undefined,
   );
-  if (weapon === "fist" || weapon === "staff")
+  if (staff) sound(strike.launch ? "heavy" : "wood", center.x);
+  else if (weapon === "fist")
     sound(run.move.index === 3 ? "heavy" : "hurt", center.x);
   else
     bladeSound(

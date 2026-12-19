@@ -100,7 +100,7 @@ const staffPoses: PoseMap = {
   2: "sweepCut",
   5: "highPrep",
   10: "sweepPrep",
-  11: "riseCut",
+  11: "thrustCut",
   12: "chopEnd",
 };
 
@@ -124,7 +124,12 @@ function arc(
   };
 }
 
-function line(x1: number, y1: number, x2: number, y2: number): Trajectory {
+function line(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): Extract<Trajectory, { kind: "line" }> {
   return { kind: "line", from: point(x1, y1), to: point(x2, y2) };
 }
 
@@ -189,27 +194,40 @@ function swordArcEffect(
   return steelEffect("slash", 1, heavy, arcEffectOptions(path, width));
 }
 
-const staffPalette = [
-  "#57361b",
-  "#9b642c",
-  "#d19b4d",
-  "#efc77a",
-  "#ffe7b0",
-  "#fff6da",
-];
-function staffArcEffect(
-  path: Extract<Trajectory, { kind: "arc" }>,
+function staffEffect(
+  path: Extract<Trajectory, { kind: "arc" | "line" }>,
   width: number,
-  heavy = false,
+  power: number,
 ): StrikeEffect {
+  // The blunt staff uses its own translucent broken wind trail. Only its
+  // geometric path is shared with the collision/debug data and sword.
+  const staffPath =
+    path.kind === "arc"
+      ? {
+          kind: "arc" as const,
+          cx: path.center.x / 2,
+          cy: path.center.y / 2,
+          rx: path.radiusX / 2,
+          ry: path.radiusY / 2,
+          start: path.start,
+          end: path.end,
+          rotation: path.rotation,
+        }
+      : {
+          kind: "line" as const,
+          x0: path.from.x / 2,
+          y0: path.from.y / 2,
+          x1: path.to.x / 2,
+          y1: path.to.y / 2,
+        };
   return {
-    trail: "slash",
-    impact: heavy ? "crit" : "blunt",
+    trail: "staffWind",
+    impact: "blunt",
     color: -1,
     offset: point(0, 0),
-    impactOffset: point(0, heavy ? 0 : -16),
-    impactAge: heavy ? 0.079 : 0,
-    options: { ...arcEffectOptions(path, width), palette: staffPalette },
+    impactOffset: point(0, -16),
+    impactAge: 0,
+    options: { staffPath, staffWidth: width, staffPower: power },
   };
 }
 
@@ -228,15 +246,11 @@ const swordDownPoses: GroundPoseSequence = [
   "returnEnd",
 ];
 
-// The longer staff sweeps low along the same geometric model, then rises
-// and returns through a taller ellipse. All phases remain grounded.
-const staffSweep = arc(8, -72, 176, 25, 170, 10);
-const staffRise = arc(16, -78, 166, 72, 110, -110);
-const staffChop = {
-  ...staffRise,
-  start: staffRise.end,
-  end: staffRise.start,
-};
+// The longer staff sweeps across the front, jabs straight ahead and chops
+// toward the ground in front of the fighter. All phases remain grounded.
+const staffSweep = arc(8, -72, 96, 25, 170, 10);
+const staffThrust = line(30, -76, 100, -76);
+const staffChop = arc(16, -78, 98, 72, -110, 48);
 const staffChopPoses: GroundPoseSequence = ["highPrep", "chopCut", "chopEnd"];
 
 const fistPalette = ["#814c32", "#d28743", "#f8cd81", "#fff4c7"];
@@ -372,17 +386,17 @@ const profiles: Record<Weapon, readonly [Variant, Variant, Variant, Variant]> =
         reach: 180,
         backReach: 50,
         trajectory: staffSweep,
-        effect: staffArcEffect(staffSweep, 32),
+        effect: staffEffect(staffSweep, 12, 1),
       },
       {
-        label: "轻击二 · 撩棍",
+        label: "轻击二 · 戳棍",
         poses: staffPoses,
-        groundPoses: ["sweepEnd", "riseCut", "highPrep"],
+        groundPoses: ["sweepEnd", "thrustCut", "sweepEnd"],
         damage: 19,
         reach: 182,
         backReach: 50,
-        trajectory: staffRise,
-        effect: staffArcEffect(staffRise, 34),
+        trajectory: staffThrust,
+        effect: staffEffect(staffThrust, 10, 1.1),
       },
       {
         label: "轻击三 · 劈棍",
@@ -392,7 +406,7 @@ const profiles: Record<Weapon, readonly [Variant, Variant, Variant, Variant]> =
         reach: 188,
         backReach: 50,
         trajectory: staffChop,
-        effect: staffArcEffect(staffChop, 40),
+        effect: staffEffect(staffChop, 15, 1.5),
       },
       {
         label: "重击 · 震地棍",
@@ -402,7 +416,7 @@ const profiles: Record<Weapon, readonly [Variant, Variant, Variant, Variant]> =
         reach: 190,
         backReach: 50,
         trajectory: staffChop,
-        effect: staffArcEffect(staffChop, 54, true),
+        effect: staffEffect(staffChop, 18, 2),
         groundDamage: { offset: 110, radius: 80 },
       },
     ],

@@ -25,6 +25,7 @@ import * as tendrils from "pixelfx/fx/shadow/shadow-tendrils";
 import * as claw from "pixelfx/fx/melee/claw-swipe";
 import * as hammer from "pixelfx/fx/melee/hammer-smash";
 import * as sweep from "pixelfx/fx/melee/spear-sweep";
+import * as staffWind from "pixelfx/fx/melee/staff-swing";
 import * as campfire from "pixelfx/fx/fire/campfire";
 import * as meteor from "pixelfx/fx/fire/meteor";
 import * as torch from "pixelfx/fx/fire/torch";
@@ -158,6 +159,7 @@ export const modules = {
   claw,
   hammer,
   sweep,
+  staffWind,
   campfire,
   meteor,
   torch,
@@ -220,6 +222,21 @@ export type EffectOptions = {
   radius?: number;
   endHeight?: number;
   palette?: string[];
+  /** Blunt-staff motion path in PixelFX's half-resolution coordinates. */
+  staffPath?:
+    | {
+        kind: "arc";
+        cx: number;
+        cy: number;
+        rx: number;
+        ry: number;
+        start: number;
+        end: number;
+        rotation?: number;
+      }
+    | { kind: "line"; x0: number; y0: number; x1: number; y1: number };
+  staffWidth?: number;
+  staffPower?: number;
   /** Sword-slash ellipse geometry in PixelFX's half-resolution coordinates and radians. */
   slashArc?: {
     cx: number;
@@ -325,6 +342,7 @@ const behind = new Set<Effect>([
 const contact: Partial<Record<Effect, number>> = {
   claw: 0.064,
   sweep: 0.1,
+  staffWind: 0.08,
   hammer: 0.15,
   slash: 0.06,
   heavy: 0.335,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createFx, createFrame } from "pixelfx";
 import * as heavyCleave from "pixelfx/fx/melee/heavy-cleave";
 import * as swordSlash from "pixelfx/fx/melee/sword-slash";
+import * as staffWind from "pixelfx/fx/melee/staff-swing";
 import { Swing } from "../src/swing.ts";
 import {
   moves,
@@ -279,13 +280,13 @@ assert.deepEqual(swordHeavy.groundDamage, { offset: 90, radius: 80 });
 // Inspect real PixelFX raster frames, not merely geometry labels. The same
 // module starts from below/above for rising/return, then shows a broad arc
 // at the 0.06s contact age. The low sweep remains far above the floor.
-function slashPixels(options, age, flip = false) {
+function effectPixels(module, options, age, flip = false) {
   const width = 240,
     height = 160,
     x = 120,
     y = 120;
   const frame = createFrame(width, height);
-  const fx = createFx(swordSlash, { x, y, seed: 5, flip, ...options });
+  const fx = createFx(module, { x, y, seed: 5, flip, ...options });
   fx.update(age);
   fx.draw(frame);
   const points = [];
@@ -296,8 +297,12 @@ function slashPixels(options, age, flip = false) {
         y: Math.floor(i / width),
         color: frame.color[i],
       });
-  assert.ok(points.length, "non-empty PixelFX arc");
   return points;
+}
+function slashPixels(options, age, flip = false) {
+  const pixels = effectPixels(swordSlash, options, age, flip);
+  assert.ok(pixels.length, "non-empty PixelFX arc");
+  return pixels;
 }
 const riseStart = slashPixels(rise.effect.options, 0.003);
 const downStart = slashPixels(down.effect.options, 0.003);
@@ -364,18 +369,18 @@ for (const flip of [false, true]) {
   );
 }
 
-// The staff has its own poses, longer center reach, warmer air trail and
+// The staff has its own poses, longer center reach, a dedicated blunt air trail and
 // grounded sequence, while sharing the original round of four Swing phases.
 const staffMoves = moves.filter((move) => move.weapon === "staff");
 const staffSequences = [
   ["sweepPrep", "sweepCut", "sweepEnd"],
-  ["sweepEnd", "riseCut", "highPrep"],
+  ["sweepEnd", "thrustCut", "sweepEnd"],
   ["highPrep", "chopCut", "chopEnd"],
   ["highPrep", "chopCut", "chopEnd"],
 ];
 assert.deepEqual(
   staffMoves.map((move) => move.label),
-  ["轻击一 · 横扫棍", "轻击二 · 撩棍", "轻击三 · 劈棍", "重击 · 震地棍"],
+  ["轻击一 · 横扫棍", "轻击二 · 戳棍", "轻击三 · 劈棍", "重击 · 震地棍"],
 );
 staffMoves.forEach((move, index) => {
   const [prep, cut, finish] = staffSequences[index];
@@ -390,48 +395,80 @@ staffMoves.forEach((move, index) => {
   const strike = move.strikes[0];
   assert.ok(strike.reach > swordMoves[index].strikes[0].reach);
   assert.ok(strike.reach <= 190);
-  assert.equal(strike.effect.trail, "slash");
-  assert.equal(strike.effect.impact, index === 3 ? "crit" : "blunt");
-  const { radius, slashArc } = strike.effect.options;
+  assert.equal(strike.effect.trail, "staffWind");
+  assert.equal(strike.effect.impact, "blunt");
+  const { staffPath, staffWidth, staffPower, slashArc } = strike.effect.options;
   const path = strike.trajectory;
-  assert.equal(path.kind, "arc");
-  close(radius * 2, path.radiusX, "staff effect shares trajectory radius");
-  close(slashArc.cx * 2, path.center.x, "staff effect shares origin x");
-  close(slashArc.cy * 2, path.center.y, "staff effect shares origin y");
-  close(
-    slashArc.sy * path.radiusX,
-    path.radiusY,
-    "staff effect shares ellipse",
-  );
-  close(slashArc.a0, path.start, "staff effect shares start angle");
-  close(slashArc.a1, path.end, "staff effect shares end angle");
-  assert.ok(
-    slashArc.W > swordMoves[index].strikes[0].effect.options.slashArc.W,
-  );
-});
-for (let i = 0; i < 2; i++) {
   assert.equal(
-    samplePose(staffMoves[i], staffMoves[i].duration),
-    samplePose(staffMoves[i + 1], 0),
+    slashArc,
+    undefined,
+    "staff does not reuse the sword's crescent effect",
   );
-}
-const [staffSweep, staffRise, staffChop, staffHeavy] = staffMoves.map(
+  assert.equal(path.kind, staffPath.kind);
+  if (path.kind === "arc") {
+    close(
+      staffPath.rx * 2,
+      path.radiusX,
+      "staff effect shares trajectory radius x",
+    );
+    close(
+      staffPath.ry * 2,
+      path.radiusY,
+      "staff effect shares trajectory radius y",
+    );
+    close(staffPath.cx * 2, path.center.x, "staff effect shares origin x");
+    close(staffPath.cy * 2, path.center.y, "staff effect shares origin y");
+    close(staffPath.start, path.start, "staff effect shares start angle");
+    close(staffPath.end, path.end, "staff effect shares end angle");
+  } else {
+    assert.equal(path.kind, "line");
+    close(staffPath.x0 * 2, path.from.x, "thrust effect shares start x");
+    close(staffPath.y0 * 2, path.from.y, "thrust effect shares start y");
+    close(staffPath.x1 * 2, path.to.x, "thrust effect shares end x");
+    close(staffPath.y1 * 2, path.to.y, "thrust effect shares end y");
+  }
+  assert.ok(staffWidth >= 10 && staffWidth <= 18);
+  assert.ok(staffPower >= 1 && staffPower <= 2);
+});
+assert.equal(
+  samplePose(staffMoves[0], staffMoves[0].duration),
+  samplePose(staffMoves[1], 0),
+);
+assert.equal(
+  samplePose(staffMoves[1], staffMoves[1].duration),
+  samplePose(staffMoves[1], 0),
+);
+const [staffSweep, staffThrust, staffChop, staffHeavy] = staffMoves.map(
   (move) => move.strikes[0],
+);
+assert.deepEqual(
+  staffMoves.map((move) => move.strikes[0].reach),
+  [180, 182, 188, 190],
+  "visual alignment does not change staff combat reach",
 );
 assert.ok(sampleTrajectory(staffSweep.trajectory, 0).x < 0);
 assert.ok(sampleTrajectory(staffSweep.trajectory, 1).x > 0);
-assert.ok(
-  sampleTrajectory(staffRise.trajectory, 0).y >
-    sampleTrajectory(staffRise.trajectory, 1).y,
+assert.equal(staffThrust.trajectory.kind, "line");
+assert.ok(staffThrust.trajectory.from.x > 0);
+assert.ok(staffThrust.trajectory.to.x > staffThrust.trajectory.from.x);
+close(
+  staffThrust.trajectory.to.y,
+  staffThrust.trajectory.from.y,
+  "thrust stays level",
 );
 assert.ok(
   sampleTrajectory(staffChop.trajectory, 0).y <
     sampleTrajectory(staffChop.trajectory, 1).y,
 );
+assert.ok(
+  sampleTrajectory(staffChop.trajectory, 1).x > 0,
+  "chop lands in front",
+);
 assert.strictEqual(staffChop.trajectory, staffHeavy.trajectory);
 assert.strictEqual(staffMoves[2].groundPoses, staffMoves[3].groundPoses);
 assert.ok(
-  staffHeavy.effect.options.slashArc.W > staffChop.effect.options.slashArc.W,
+  staffHeavy.effect.options.staffWidth > staffChop.effect.options.staffWidth &&
+    staffHeavy.effect.options.staffPower > staffChop.effect.options.staffPower,
 );
 assert.deepEqual(staffHeavy.groundDamage, { offset: 110, radius: 80 });
 assert.ok(
@@ -442,56 +479,94 @@ assert.ok(
   staffHeavy.impulse > staffChop.impulse &&
     staffHeavy.hitstop > staffChop.hitstop,
 );
+const staffPixels = (strike, age, flip) =>
+  effectPixels(staffWind, strike.effect.options, age, flip);
+const meanAlpha = (pixels) =>
+  pixels.reduce((sum, pixel) => sum + (pixel.color >>> 24), 0) / pixels.length;
 for (const flip of [false, true]) {
   const dir = flip ? -1 : 1;
-  const early = slashPixels(staffSweep.effect.options, 0.003, flip);
+  const earlySweep = staffPixels(staffSweep, 0.006, flip);
   assert.ok(
-    early.every((p) => (p.x - 120) * dir < 0),
-    "staff sweep begins behind",
+    earlySweep.length && earlySweep.every((pixel) => (pixel.x - 120) * dir < 0),
+    "horizontal staff wind sets off behind the body",
   );
+  const earlyThrust = staffPixels(staffThrust, 0.006, flip);
   assert.ok(
-    slashPixels(staffSweep.effect.options, 0.015, flip).some(
-      (p) => (p.x - 120) * dir > 65,
-    ),
-    "long staff trail travels forward",
-  );
-  assert.ok(
-    slashPixels(staffRise.effect.options, 0.003, flip).every((p) => p.y > 100),
-    "staff rise starts low",
+    earlyThrust.length &&
+      earlyThrust.every(
+        (pixel) => (pixel.x - 120) * dir > 0 && pixel.y > 70 && pixel.y < 100,
+      ),
+    "the thrust sets off from the hand at chest height",
   );
   for (const strike of [staffChop, staffHeavy]) {
+    const early = staffPixels(strike, 0.006, flip);
     assert.ok(
-      slashPixels(strike.effect.options, 0.003, flip).every((p) => p.y < 80),
-      "staff chop starts high",
+      early.length && early.every((pixel) => pixel.y < 65),
+      "staff chop begins above the fighter",
     );
   }
-  const contacts = [staffSweep, staffRise, staffChop, staffHeavy].map(
-    (strike) => slashPixels(strike.effect.options, 0.06, flip),
+  const contacts = [staffSweep, staffThrust, staffChop, staffHeavy].map(
+    (strike) => staffPixels(strike, 0.08, flip),
   );
   contacts.forEach((pixels, index) => {
+    assert.ok(pixels.length, "visible blunt trail at the contact beat");
+    const softPixels = pixels.filter((pixel) => pixel.color >>> 24 < 255);
+    assert.ok(
+      softPixels.length > pixels.length / 2,
+      "the staff trail is translucent wind",
+    );
+    assert.ok(
+      !pixels.some((pixel) => (pixel.color & 0xffffff) === 0xffffff),
+      "the staff trail has no solid white blade core",
+    );
+    assert.ok(
+      pixels.some((pixel) => (pixel.x - 120) * dir > 36),
+      "staff contact remains in front for both facings",
+    );
+    const forwardExtent =
+      Math.max(...pixels.map((pixel) => (pixel.x - 120) * dir)) * 2;
+    const nominalExtent = Math.max(
+      ...trajectoryPoints(staffMoves[index].strikes[0], { x: 0, y: 0 }, 1).map(
+        (point) => point.x,
+      ),
+    );
+    assert.ok(
+      forwardExtent >= nominalExtent - 20 &&
+        forwardExtent <= nominalExtent + 36 &&
+        forwardExtent <= 140,
+      "staff wind stays near the visible staff head instead of extending to combat reach",
+    );
     const swordPixels = slashPixels(
       swordMoves[index].strikes[0].effect.options,
       0.06,
       flip,
     );
     assert.ok(
-      pixels.length > swordPixels.length,
-      "actual staff trail is more substantial",
+      swordPixels.some((pixel) => pixel.color >>> 24 === 255) &&
+        meanAlpha(pixels) < meanAlpha(swordPixels) * 0.65,
+      "the soft staff wind differs from the sword's solid blade core",
     );
-    const sum = pixels.reduce(
-      (rgb, pixel) => {
-        rgb[0] += pixel.color & 255;
-        rgb[1] += (pixel.color >>> 8) & 255;
-        rgb[2] += (pixel.color >>> 16) & 255;
-        return rgb;
-      },
-      [0, 0, 0],
-    );
-    assert.ok(sum[0] > sum[1] && sum[1] > sum[2], "warm gold staff trail");
   });
   assert.ok(
-    contacts[3].length > contacts[2].length,
-    "heavy staff effect is thicker",
+    contacts[0].every((pixel) => (pixel.x - 120) * dir > -40),
+    "short staff sweep winds down on the forward side rather than filling the whole arc",
+  );
+  assert.ok(
+    contacts[1].some((pixel) => (pixel.x - 120) * dir > 40),
+    "straight thrust reaches forward in both facings",
+  );
+  assert.ok(
+    contacts[1].every((pixel) => pixel.y > 60 && pixel.y < 107),
+    "straight thrust's wind stays near the horizontal line",
+  );
+  assert.ok(
+    contacts[3].length > contacts[2].length &&
+      meanAlpha(contacts[3]) > meanAlpha(contacts[2]),
+    "heavy staff makes a larger air impulse",
+  );
+  assert.ok(
+    staffPixels(staffHeavy, 0.42, flip).length < contacts[3].length,
+    "staff air trail fades away after contact",
   );
 }
 
