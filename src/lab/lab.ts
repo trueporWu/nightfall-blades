@@ -4,6 +4,8 @@ import swordComboAtlas from "./sword-combo-atlas.json";
 import swordRunAtlas from "./sword-run-atlas.json";
 import fistAtlas from "./fist-atlas.json";
 import fistRunAtlas from "./fist-run-atlas.json";
+import staffAtlas from "./staff-atlas.json";
+import staffRunAtlas from "./staff-run-atlas.json";
 import { bladeSound, sound, scoreMode, unlock } from "../sound";
 import { art, backdrop, sprite } from "../render";
 import { Effects } from "../fx";
@@ -31,7 +33,12 @@ const TARGET_RADIUS = 27;
 const SOURCE_HEIGHT = 119;
 const START_X = 435;
 const TARGET_X = 525;
-const weaponColors = { blade: "#ff723a", sword: "#52efff", fist: "#ffd171" };
+const weaponColors = {
+  blade: "#ff723a",
+  sword: "#52efff",
+  fist: "#ffd171",
+  staff: "#e7ac51",
+};
 
 function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -73,11 +80,6 @@ groundLayer.width = W / 2;
 groundLayer.height = H / 2;
 const groundContext = groundLayer.getContext("2d")!;
 
-let swordArt: HTMLImageElement;
-let swordComboArt: HTMLImageElement;
-let swordRunArt: HTMLImageElement;
-let fistArt: HTMLImageElement;
-let fistRunArt: HTMLImageElement;
 const bladePoses: Record<string, number> = {
   idle: 0,
   run: 1,
@@ -116,6 +118,17 @@ const fistPoses: Record<string, number> = {
   palm: 6,
   hurt: 7,
 };
+const staffPoses: Record<string, number> = {
+  idle: 0,
+  staffIdle: 0,
+  sweepPrep: 1,
+  sweepCut: 2,
+  sweepEnd: 3,
+  riseCut: 4,
+  highPrep: 5,
+  chopCut: 6,
+  chopEnd: 7,
+};
 // A pose is anchored to the midpoint of the supporting feet. Keep the idle
 // height as the scale reference even when the fighter crouches or reaches.
 const swordPivots = [0.47, 0.56, 0.31, 0.5, 0.62, 0.33, 0.34, 0.53];
@@ -137,6 +150,84 @@ const fistRunPivots: readonly [number, number][] = [
   [0.57, 0.995],
   [0.59, 0.995],
 ];
+const staffPivots: readonly [number, number][] = [
+  [0.463, 0.995],
+  [0.577, 0.995],
+  [0.43, 0.995],
+  [0.592, 0.995],
+  [0.378, 0.995],
+  [0.526, 0.995],
+  [0.405, 0.995],
+  [0.378, 0.995],
+];
+const staffRunPivots: readonly [number, number][] = [
+  [0.422, 0.995],
+  [0.416, 0.995],
+  [0.418, 0.995],
+  [0.431, 0.995],
+  [0.407, 0.995],
+  [0.436, 0.995],
+];
+
+type CustomWeapon = Exclude<Weapon, "blade">;
+type Pivot = readonly [number, number];
+interface AtlasSheet {
+  file: string;
+  frames: readonly (readonly number[])[];
+  pivots: readonly Pivot[];
+  image?: HTMLImageElement;
+}
+interface CharacterArt {
+  base: AtlasSheet;
+  run: AtlasSheet;
+  poses: Record<string, number>;
+  idleHeight: number;
+  runHeight?: number;
+}
+const footPivots = (pivots: readonly number[]): Pivot[] =>
+  pivots.map((x) => [x, 1]);
+const swordComboSheet: AtlasSheet = {
+  file: "sword-combo.png",
+  frames: swordComboAtlas,
+  pivots: footPivots(swordComboPivots),
+};
+const characterArt: Record<CustomWeapon, CharacterArt> = {
+  sword: {
+    base: {
+      file: "sword.png",
+      frames: swordAtlas,
+      pivots: footPivots(swordPivots),
+    },
+    run: {
+      file: "sword-run.png",
+      frames: swordRunAtlas,
+      pivots: swordRunPivots,
+    },
+    poses: swordPoses,
+    idleHeight: swordAtlas[0][3],
+  },
+  fist: {
+    base: {
+      file: "fist.png",
+      frames: fistAtlas,
+      pivots: footPivots(fistPivots),
+    },
+    run: { file: "fist-run.png", frames: fistRunAtlas, pivots: fistRunPivots },
+    poses: fistPoses,
+    idleHeight: fistAtlas[0][3],
+  },
+  staff: {
+    base: { file: "staff.png", frames: staffAtlas, pivots: staffPivots },
+    run: {
+      file: "staff-run.png",
+      frames: staffRunAtlas,
+      pivots: staffRunPivots,
+    },
+    poses: staffPoses,
+    idleHeight: staffAtlas[0][3],
+    runHeight: 450,
+  },
+};
 
 async function image(path: string) {
   const img = new Image();
@@ -146,24 +237,16 @@ async function image(path: string) {
 }
 
 async function loadArt() {
+  const sheets = [
+    swordComboSheet,
+    ...Object.values(characterArt).flatMap(({ base, run }) => [base, run]),
+  ];
   await Promise.all([
     ...["moon", "cast", "motion", "reaction", "cuts"].map(async (key) => {
       art[key] = await image(`art/${key}.png`);
     }),
-    image("art/lab/sword.png").then((img) => {
-      swordArt = img;
-    }),
-    image("art/lab/sword-combo.png").then((img) => {
-      swordComboArt = img;
-    }),
-    image("art/lab/sword-run.png").then((img) => {
-      swordRunArt = img;
-    }),
-    image("art/lab/fist.png").then((img) => {
-      fistArt = img;
-    }),
-    image("art/lab/fist-run.png").then((img) => {
-      fistRunArt = img;
+    ...sheets.map(async (sheet) => {
+      sheet.image = await image(`art/lab/${sheet.file}`);
     }),
   ]);
 }
@@ -172,44 +255,35 @@ function customSprite(
   pose: string,
   position: Point,
   dir: number,
-  mode: "sword" | "fist",
+  mode: CustomWeapon,
 ) {
+  const character = characterArt[mode];
   const comboPose = mode === "sword" ? swordComboPoses[pose] : undefined;
-  const combo = comboPose !== undefined;
-  const sheet = combo ? swordComboArt : mode === "sword" ? swordArt : fistArt;
-  const atlas = combo
-    ? swordComboAtlas
-    : mode === "sword"
-      ? swordAtlas
-      : fistAtlas;
-  const poses = mode === "sword" ? swordPoses : fistPoses;
-  const pivots = combo
-    ? swordComboPivots
-    : mode === "sword"
-      ? swordPivots
-      : fistPivots;
-  const id = comboPose ?? poses[pose] ?? 0;
-  // The new grounded sequence uses the original sword idle pose as its scale
-  // reference, so lowering the stance never stretches the character.
-  const scale = SOURCE_HEIGHT / (combo ? swordAtlas[0][3] : atlas[0][3]);
-  drawAtlasFrame(sheet, atlas[id], [pivots[id], 1], scale, position, dir);
+  const sheet = comboPose === undefined ? character.base : swordComboSheet;
+  const id = comboPose ?? character.poses[pose] ?? 0;
+  drawAtlasFrame(
+    sheet.image!,
+    sheet.frames[id],
+    sheet.pivots[id],
+    SOURCE_HEIGHT / character.idleHeight,
+    position,
+    dir,
+  );
 }
 
 function runSprite(
-  mode: "sword" | "fist",
+  mode: CustomWeapon,
   frame: number,
   position: Point,
   dir: number,
 ) {
-  const sword = mode === "sword";
-  const atlas = sword ? swordRunAtlas : fistRunAtlas;
-  const pivots = sword ? swordRunPivots : fistRunPivots;
-  const idleAtlas = sword ? swordAtlas : fistAtlas;
+  const character = characterArt[mode];
+  const { run } = character;
   drawAtlasFrame(
-    sword ? swordRunArt : fistRunArt,
-    atlas[frame],
-    pivots[frame],
-    SOURCE_HEIGHT / idleAtlas[0][3],
+    run.image!,
+    run.frames[frame],
+    run.pivots[frame],
+    SOURCE_HEIGHT / (character.runHeight ?? character.idleHeight),
     position,
     dir,
   );
@@ -410,6 +484,7 @@ function selectWeapon(next: Weapon) {
     blade: "刀法 · 赤焰",
     sword: "直剑 · 剑士",
     fist: "拳术 · 武者",
+    staff: "棍术 · 棍师",
   }[next];
   for (const button of weaponButtons)
     button.setAttribute("aria-pressed", String(button.dataset.weapon === next));
@@ -735,7 +810,7 @@ function contact(run: ActiveMove, strike: Strike) {
     color,
     strike.launch ? 20 : 8,
   );
-  if (weapon === "fist")
+  if (weapon === "fist" || weapon === "staff")
     sound(run.move.index === 3 ? "heavy" : "hurt", center.x);
   else
     bladeSound(
@@ -830,7 +905,7 @@ function advance(dt: number) {
     if (!run.sounded && run.move.soundAt <= end) {
       run.sounded = true;
       const actor = attackPosition(run, run.move.soundAt);
-      if (weapon === "fist") sound("dash", actor.x);
+      if (weapon === "fist" || weapon === "staff") sound("dash", actor.x);
       else
         bladeSound(
           "swing",
@@ -1006,7 +1081,7 @@ function render() {
   const runFrame =
     weapon !== "blade" && pose === "run"
       ? Math.floor(walkTime / RUN_FRAME_MS) %
-        (weapon === "sword" ? swordRunAtlas.length : fistRunAtlas.length)
+        characterArt[weapon].run.frames.length
       : null;
   if (weapon === "blade") {
     const id = active
@@ -1022,6 +1097,8 @@ function render() {
     weapon === "sword" && runFrame !== null ? String(runFrame) : "";
   canvas.dataset.fistRunFrame =
     weapon === "fist" && runFrame !== null ? String(runFrame) : "";
+  canvas.dataset.staffRunFrame =
+    weapon === "staff" && runFrame !== null ? String(runFrame) : "";
   drawOpponent();
   fx.draw(c, false);
   if (feedback.debris)

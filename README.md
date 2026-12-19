@@ -19,11 +19,13 @@
 
 《斩夜行》是一款横版像素动作游戏。一个人可以打完整章，朋友来了就分他半把键盘。也可以接两只手柄，或者一人用键盘、一人用手柄。
 
-## 刀、剑与拳 · 招式实验场（fork）
+## 刀、剑、拳与棍 · 招式实验场（fork）
 
-本 fork 以原版赤焰刀法为基准，直接复用 `Swing` 的三段轻击及独立重击、前冲曲线、命中停顿与 `Effects` 的 PixelFX 特效。实验场同时提供原版刀、直剑和徒手三种流派，使用同样的招式框架对比不同角色姿势和武器反馈。
+本 fork 以原版赤焰刀法为基准，直接复用 `Swing` 的三段轻击及独立重击、前冲曲线、命中停顿与 `Effects` 的 PixelFX 特效。实验场同时提供原版刀、直剑、徒手和棍术四种流派，使用同样的招式框架对比不同角色姿势和武器反馈。
 
 直剑地面三连击为横斩（拔剑横斩）、撩剑式（自下而上）、重劈（自上而下）。独立重剑劈采用更强烈的向下重斩，伴随剑光、碎石和地面裂痕，地面在 2 秒后自动修复。剑光由同一个 PixelFX 月牙算法按动作方向与椭圆参数生成。
+
+棍术地面三连击为横扫棍、撩棍和劈棍，独立震地棍以强化下劈、暖金色棍风和地裂表现重击。棍术设有较长的攻击距离和钝击反馈，沿用原版 Swing 时序。
 
 ```sh
 npm ci
@@ -32,7 +34,7 @@ npm run dev:lab
 
 在终端提供的地址后加 `/lab.html`，例如 `http://localhost:5173/lab.html`。使用 A/D 移动、F 连续轻击、G 重击；数字 1–4 或屏幕按钮可直接测试指定段，支持慢动作、逐帧和命中范围观察。独立静态构建使用 `npm run build:lab`，产物目录为 `output/attack-lab/`，运行 `npm run preview:lab` 后打开 `/lab.html`。
 
-通用招式数据位于 `src/lab/attack.ts`，与原版 `src/swing.ts` 和 `src/fx.ts` 共用逻辑。运行 `npm run test:lab` 检查三个流派的十二招与原刀框架一致，以及镜像、命中与挥空范围。独立生成的直剑与拳术角色图集位于 `public/art/lab/`。直剑和拳术跑步分别使用 `sword-run.png` 和 `fist-run.png` 的六帧交替步态。运行 `node tools/lab-atlas.mjs sword`、`node tools/lab-atlas.mjs fist`、`node tools/lab-atlas.mjs sword-run` 或 `node tools/lab-atlas.mjs fist-run` 可重新计算裁切坐标。详见[招式实验设计](docs/attack-lab.md)。
+通用招式数据位于 `src/lab/attack.ts`，与原版 `src/swing.ts` 和 `src/fx.ts` 共用逻辑。运行 `npm run test:lab` 检查四个流派的十六招与原刀框架一致，以及镜像、命中与挥空范围。独立生成的直剑、拳术与棍术角色图集位于 `public/art/lab/`。直剑、拳术和棍术分别使用 `sword-run.png`、`fist-run.png` 和 `staff-run.png` 的六帧交替步态。运行 `node tools/lab-atlas.mjs staff` 或 `node tools/lab-atlas.mjs staff-run` 等对应图集名称可重新计算裁切坐标。详见[招式实验设计](docs/attack-lab.md)。
 
 ## 双人合体 · 天雷地火
 

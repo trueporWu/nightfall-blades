@@ -4,8 +4,8 @@ import sharp from "sharp";
 
 const weapon = process.argv[2] ?? "fist";
 assert(
-  ["fist", "sword", "sword-combo", "sword-run", "fist-run"].includes(weapon),
-  "Expected fist, sword, sword-combo, sword-run or fist-run",
+  ["fist", "sword", "sword-combo", "sword-run", "fist-run", "staff", "staff-run"].includes(weapon),
+  "Expected fist, sword, sword-combo, sword-run, fist-run, staff or staff-run",
 );
 const output = `public/art/lab/${weapon}.png`;
 const rowCount = 2;

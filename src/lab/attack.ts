@@ -1,7 +1,7 @@
 import { Swing } from "../swing.ts";
 import type { Effect, EffectOptions } from "../fx";
 
-export type Weapon = "blade" | "sword" | "fist";
+export type Weapon = "blade" | "sword" | "fist" | "staff";
 export type Pose = string;
 export type Point = { x: number; y: number };
 export type MoveIndex = 0 | 1 | 2 | 3;
@@ -96,6 +96,13 @@ const fistPoses: PoseMap = {
   11: "uppercut",
   12: "hook",
 };
+const staffPoses: PoseMap = {
+  2: "sweepCut",
+  5: "highPrep",
+  10: "sweepPrep",
+  11: "riseCut",
+  12: "chopEnd",
+};
 
 function arc(
   cx: number,
@@ -156,12 +163,11 @@ function steelEffect(
 
 // A single authored trajectory drives both the debug path and PixelFX's actual
 // crescent. PixelFX operates at half the lab's logical resolution.
-function swordArcEffect(
+function arcEffectOptions(
   path: Extract<Trajectory, { kind: "arc" }>,
   width: number,
-  heavy = false,
-): StrikeEffect {
-  return steelEffect("slash", 1, heavy, {
+): EffectOptions {
+  return {
     radius: path.radiusX / 2,
     slashArc: {
       cx: path.center.x / 2,
@@ -172,7 +178,39 @@ function swordArcEffect(
       a1: path.end,
       W: width / 2,
     },
-  });
+  };
+}
+
+function swordArcEffect(
+  path: Extract<Trajectory, { kind: "arc" }>,
+  width: number,
+  heavy = false,
+): StrikeEffect {
+  return steelEffect("slash", 1, heavy, arcEffectOptions(path, width));
+}
+
+const staffPalette = [
+  "#57361b",
+  "#9b642c",
+  "#d19b4d",
+  "#efc77a",
+  "#ffe7b0",
+  "#fff6da",
+];
+function staffArcEffect(
+  path: Extract<Trajectory, { kind: "arc" }>,
+  width: number,
+  heavy = false,
+): StrikeEffect {
+  return {
+    trail: "slash",
+    impact: heavy ? "crit" : "blunt",
+    color: -1,
+    offset: point(0, 0),
+    impactOffset: point(0, heavy ? 0 : -16),
+    impactAge: heavy ? 0.079 : 0,
+    options: { ...arcEffectOptions(path, width), palette: staffPalette },
+  };
 }
 
 // The first sword cut sweeps forward from behind the waist; the second and third share a
@@ -189,6 +227,17 @@ const swordDownPoses: GroundPoseSequence = [
   "returnCut",
   "returnEnd",
 ];
+
+// The longer staff sweeps low along the same geometric model, then rises
+// and returns through a taller ellipse. All phases remain grounded.
+const staffSweep = arc(8, -72, 176, 25, 170, 10);
+const staffRise = arc(16, -78, 166, 72, 110, -110);
+const staffChop = {
+  ...staffRise,
+  start: staffRise.end,
+  end: staffRise.start,
+};
+const staffChopPoses: GroundPoseSequence = ["highPrep", "chopCut", "chopEnd"];
 
 const fistPalette = ["#814c32", "#d28743", "#f8cd81", "#fff4c7"];
 function fistEffect(
@@ -312,6 +361,49 @@ const profiles: Record<Weapon, readonly [Variant, Variant, Variant, Variant]> =
         backReach: 12,
         trajectory: line(34, -66, 108, -62),
         effect: fistEffect("stab", point(12, -23), { reach: 33 }),
+      },
+    ],
+    staff: [
+      {
+        label: "轻击一 · 横扫棍",
+        poses: staffPoses,
+        groundPoses: ["sweepPrep", "sweepCut", "sweepEnd"],
+        damage: 19,
+        reach: 180,
+        backReach: 50,
+        trajectory: staffSweep,
+        effect: staffArcEffect(staffSweep, 32),
+      },
+      {
+        label: "轻击二 · 撩棍",
+        poses: staffPoses,
+        groundPoses: ["sweepEnd", "riseCut", "highPrep"],
+        damage: 19,
+        reach: 182,
+        backReach: 50,
+        trajectory: staffRise,
+        effect: staffArcEffect(staffRise, 34),
+      },
+      {
+        label: "轻击三 · 劈棍",
+        poses: staffPoses,
+        groundPoses: staffChopPoses,
+        damage: 37,
+        reach: 188,
+        backReach: 50,
+        trajectory: staffChop,
+        effect: staffArcEffect(staffChop, 40),
+      },
+      {
+        label: "重击 · 震地棍",
+        poses: staffPoses,
+        groundPoses: staffChopPoses,
+        damage: 39,
+        reach: 190,
+        backReach: 50,
+        trajectory: staffChop,
+        effect: staffArcEffect(staffChop, 54, true),
+        groundDamage: { offset: 110, radius: 80 },
       },
     ],
   };

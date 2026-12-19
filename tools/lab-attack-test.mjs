@@ -16,7 +16,7 @@ import {
 const actor = { x: 430, y: 390 };
 const close = (actual, expected, message) =>
   assert.ok(Math.abs(actual - expected) < 0.000001, message);
-const weapons = ["blade", "sword", "fist"];
+const weapons = ["blade", "sword", "fist", "staff"];
 const bladeFrames = {
   2: "slash",
   5: "overhead",
@@ -25,8 +25,8 @@ const bladeFrames = {
   12: "downslash",
 };
 const expectedBladeTrails = ["slash", "double", "heavy", "heavy"];
-assert.equal(moves.length, 12);
-assert.equal(new Set(moves.map((m) => m.id)).size, 12);
+assert.equal(moves.length, 16);
+assert.equal(new Set(moves.map((m) => m.id)).size, 16);
 
 for (const weapon of weapons) {
   const profile = moves.filter((m) => m.weapon === weapon);
@@ -75,9 +75,13 @@ for (const weapon of weapons) {
       assert.equal(s.effect.color, 0);
       assert.deepEqual(s.effect.offset, { x: 0, y: 0 });
     }
-    if (weapon !== "fist") {
+    if (weapon === "blade" || weapon === "sword") {
       assert.equal(s.reach, upstream.reach);
       assert.equal(s.backReach, 45);
+    }
+    if (weapon === "staff") {
+      assert.ok(s.reach > upstream.reach && s.reach <= 190);
+      assert.equal(s.backReach, 50);
     }
 
     // Compare every real-time millisecond of the new timeline to fresh, direct upstream samples.
@@ -105,7 +109,7 @@ for (const weapon of weapons) {
         expected,
         `${m.id} same pose phase at ${age}`,
       );
-      if (weapon !== "sword")
+      if (!m.groundPoses)
         assert.equal(
           samplePose(m, age),
           m.poseMap[expected],
@@ -254,8 +258,8 @@ assert.ok(
 
 assert.deepEqual(
   moves.filter((move) => move.strikes[0].groundDamage).map((move) => move.id),
-  ["sword-heavy"],
-  "only sword G leaves a temporary ground scar",
+  ["sword-heavy", "staff-heavy"],
+  "only sword and staff G leave a temporary ground scar",
 );
 assert.strictEqual(swordMoves[3].groundPoses, swordMoves[2].groundPoses);
 assert.strictEqual(swordHeavy.trajectory, down.trajectory);
@@ -286,7 +290,12 @@ function slashPixels(options, age, flip = false) {
   fx.draw(frame);
   const points = [];
   for (let i = 0; i < frame.color.length; i++)
-    if (frame.color[i]) points.push({ x: i % width, y: Math.floor(i / width) });
+    if (frame.color[i])
+      points.push({
+        x: i % width,
+        y: Math.floor(i / width),
+        color: frame.color[i],
+      });
   assert.ok(points.length, "non-empty PixelFX arc");
   return points;
 }
@@ -355,6 +364,137 @@ for (const flip of [false, true]) {
   );
 }
 
+// The staff has its own poses, longer center reach, warmer air trail and
+// grounded sequence, while sharing the original round of four Swing phases.
+const staffMoves = moves.filter((move) => move.weapon === "staff");
+const staffSequences = [
+  ["sweepPrep", "sweepCut", "sweepEnd"],
+  ["sweepEnd", "riseCut", "highPrep"],
+  ["highPrep", "chopCut", "chopEnd"],
+  ["highPrep", "chopCut", "chopEnd"],
+];
+assert.deepEqual(
+  staffMoves.map((move) => move.label),
+  ["轻击一 · 横扫棍", "轻击二 · 撩棍", "轻击三 · 劈棍", "重击 · 震地棍"],
+);
+staffMoves.forEach((move, index) => {
+  const [prep, cut, finish] = staffSequences[index];
+  const finishAt = move.wind + move.recovery * 0.3;
+  assert.equal(samplePose(move, 0), prep);
+  assert.equal(samplePose(move, move.wind - 0.001), prep);
+  assert.equal(samplePose(move, move.strikes[0].at), cut);
+  assert.equal(samplePose(move, finishAt - 0.001), cut);
+  assert.equal(samplePose(move, finishAt), finish);
+  assert.equal(samplePose(move, move.duration), finish);
+  assert.equal(move.duration, swordMoves[index].duration);
+  const strike = move.strikes[0];
+  assert.ok(strike.reach > swordMoves[index].strikes[0].reach);
+  assert.ok(strike.reach <= 190);
+  assert.equal(strike.effect.trail, "slash");
+  assert.equal(strike.effect.impact, index === 3 ? "crit" : "blunt");
+  const { radius, slashArc } = strike.effect.options;
+  const path = strike.trajectory;
+  assert.equal(path.kind, "arc");
+  close(radius * 2, path.radiusX, "staff effect shares trajectory radius");
+  close(slashArc.cx * 2, path.center.x, "staff effect shares origin x");
+  close(slashArc.cy * 2, path.center.y, "staff effect shares origin y");
+  close(
+    slashArc.sy * path.radiusX,
+    path.radiusY,
+    "staff effect shares ellipse",
+  );
+  close(slashArc.a0, path.start, "staff effect shares start angle");
+  close(slashArc.a1, path.end, "staff effect shares end angle");
+  assert.ok(
+    slashArc.W > swordMoves[index].strikes[0].effect.options.slashArc.W,
+  );
+});
+for (let i = 0; i < 2; i++) {
+  assert.equal(
+    samplePose(staffMoves[i], staffMoves[i].duration),
+    samplePose(staffMoves[i + 1], 0),
+  );
+}
+const [staffSweep, staffRise, staffChop, staffHeavy] = staffMoves.map(
+  (move) => move.strikes[0],
+);
+assert.ok(sampleTrajectory(staffSweep.trajectory, 0).x < 0);
+assert.ok(sampleTrajectory(staffSweep.trajectory, 1).x > 0);
+assert.ok(
+  sampleTrajectory(staffRise.trajectory, 0).y >
+    sampleTrajectory(staffRise.trajectory, 1).y,
+);
+assert.ok(
+  sampleTrajectory(staffChop.trajectory, 0).y <
+    sampleTrajectory(staffChop.trajectory, 1).y,
+);
+assert.strictEqual(staffChop.trajectory, staffHeavy.trajectory);
+assert.strictEqual(staffMoves[2].groundPoses, staffMoves[3].groundPoses);
+assert.ok(
+  staffHeavy.effect.options.slashArc.W > staffChop.effect.options.slashArc.W,
+);
+assert.deepEqual(staffHeavy.groundDamage, { offset: 110, radius: 80 });
+assert.ok(
+  staffHeavy.groundDamage.offset > 0 &&
+    staffHeavy.groundDamage.offset < staffHeavy.reach,
+);
+assert.ok(
+  staffHeavy.impulse > staffChop.impulse &&
+    staffHeavy.hitstop > staffChop.hitstop,
+);
+for (const flip of [false, true]) {
+  const dir = flip ? -1 : 1;
+  const early = slashPixels(staffSweep.effect.options, 0.003, flip);
+  assert.ok(
+    early.every((p) => (p.x - 120) * dir < 0),
+    "staff sweep begins behind",
+  );
+  assert.ok(
+    slashPixels(staffSweep.effect.options, 0.015, flip).some(
+      (p) => (p.x - 120) * dir > 65,
+    ),
+    "long staff trail travels forward",
+  );
+  assert.ok(
+    slashPixels(staffRise.effect.options, 0.003, flip).every((p) => p.y > 100),
+    "staff rise starts low",
+  );
+  for (const strike of [staffChop, staffHeavy]) {
+    assert.ok(
+      slashPixels(strike.effect.options, 0.003, flip).every((p) => p.y < 80),
+      "staff chop starts high",
+    );
+  }
+  const contacts = [staffSweep, staffRise, staffChop, staffHeavy].map(
+    (strike) => slashPixels(strike.effect.options, 0.06, flip),
+  );
+  contacts.forEach((pixels, index) => {
+    const swordPixels = slashPixels(
+      swordMoves[index].strikes[0].effect.options,
+      0.06,
+      flip,
+    );
+    assert.ok(
+      pixels.length > swordPixels.length,
+      "actual staff trail is more substantial",
+    );
+    const sum = pixels.reduce(
+      (rgb, pixel) => {
+        rgb[0] += pixel.color & 255;
+        rgb[1] += (pixel.color >>> 8) & 255;
+        rgb[2] += (pixel.color >>> 16) & 255;
+        return rgb;
+      },
+      [0, 0, 0],
+    );
+    assert.ok(sum[0] > sum[1] && sum[1] > sum[2], "warm gold staff trail");
+  });
+  assert.ok(
+    contacts[3].length > contacts[2].length,
+    "heavy staff effect is thicker",
+  );
+}
+
 const bladeHeavy = moves.find((move) => move.id === "blade-heavy");
 assert.equal(samplePose(bladeHeavy, bladeHeavy.wind), "downslash");
 
@@ -372,5 +512,5 @@ assert.ok(floorCut.slice(89 * 200).some(Boolean), "blade reaches the floor");
 assert.ok(!bodyCut.slice(89 * 200).some(Boolean), "sword arc crosses the body");
 assert.ok(bodyCut.slice(25 * 200, 89 * 200).some(Boolean), "visible sword arc");
 console.log(
-  "Attack lab: 12 moves, original Swing timing, sword sweep/rise/downward cleave, and G ground destruction passed.",
+  "Attack lab: 16 moves, original Swing timing, sword and staff ground sequences, mirrored trails, and G ground destruction passed.",
 );

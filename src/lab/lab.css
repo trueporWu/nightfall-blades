@@ -426,8 +426,13 @@ h1 {
     flex-direction: column;
     gap: 9px;
   }
+  .weapon-switch {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
   .weapon-switch button {
-    flex: 1;
+    min-width: 0;
+    padding-inline: 5px;
   }
   .target-stats {
     gap: 4px;
