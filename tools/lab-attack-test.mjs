@@ -255,7 +255,7 @@ assert.ok(
 assert.deepEqual(
   moves.filter((move) => move.strikes[0].groundDamage).map((move) => move.id),
   ["sword-heavy"],
-  "only sword G leaves a lasting ground scar",
+  "only sword G leaves a temporary ground scar",
 );
 assert.strictEqual(swordMoves[3].groundPoses, swordMoves[2].groundPoses);
 assert.strictEqual(swordHeavy.trajectory, down.trajectory);

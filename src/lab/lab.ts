@@ -23,6 +23,7 @@ const W = 960;
 const H = 540;
 const GROUND = 444;
 const FRAME = 1000 / 60;
+const GROUND_REPAIR_MS = 2000;
 const TARGET_RADIUS = 27;
 const SOURCE_HEIGHT = 119;
 const START_X = 435;
@@ -215,6 +216,7 @@ interface Fragment {
 }
 
 interface GroundScar {
+  expiresAt: number;
   x: number;
   y: number;
   rim: Point[];
@@ -503,7 +505,15 @@ function breakGround(
     ...polar(jitter(0, Math.PI * 2), radius * jitter(0.25, 0.68)),
     size: jitter(4, 10),
   }));
-  groundScars.push({ x, y, rim, hole, cracks, chips });
+  groundScars.push({
+    expiresAt: simulationTime + GROUND_REPAIR_MS,
+    x,
+    y,
+    rim,
+    hole,
+    cracks,
+    chips,
+  });
   if (groundScars.length > 8) groundScars.shift();
   rebuildGround();
   // The sword arc and ground impact are separate effects. The original slam
@@ -733,6 +743,11 @@ function advance(dt: number) {
   const seconds = dt / 1000;
   fx.step(seconds);
   // World FX and camera advance during character hit-stop, just like Battle.step.
+  const previousScarCount = groundScars.length;
+  while (groundScars.length && groundScars[0].expiresAt <= simulationTime) {
+    groundScars.shift();
+  }
+  if (groundScars.length !== previousScarCount) rebuildGround();
   labels = labels.filter((label) => (label.age += dt) < 730);
   lights = lights.filter((light) => (light.t -= seconds) > 0);
   fragments = fragments.filter((p) => {

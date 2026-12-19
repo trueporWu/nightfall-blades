@@ -45,7 +45,7 @@ export type Strike = {
   backReach: number;
   trajectory: Trajectory;
   effect: StrikeEffect;
-  /** Permanent ground scar centered at the strike's forward offset (logical px). */
+  /** Temporary ground scar centered at the strike's forward offset (logical px). */
   groundDamage?: { offset: number; radius: number };
 };
 
