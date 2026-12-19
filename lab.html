@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>斩夜行 · 招式演武场</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main class="lab" aria-label="招式演武场">
+      <header class="lab-header">
+        <div>
+          <span class="breadcrumb">斩夜行</span>
+          <h1>招式演武场</h1>
+        </div>
+        <div class="weapon-switch" role="group" aria-label="切换武器">
+          <button type="button" data-weapon="sword" aria-pressed="true">
+            剑术
+          </button>
+          <button type="button" data-weapon="fist" aria-pressed="false">
+            拳术
+          </button>
+        </div>
+      </header>
+      <section class="arena" aria-label="演武战场">
+        <canvas
+          id="stage"
+          width="960"
+          height="540"
+          aria-label="月夜竹林，演武双方"
+        ></canvas>
+        <div class="arena-hud">
+          <div class="fighter-hud">
+            <span class="fighter-title" id="hero-name">剑术 · 赤焰</span>
+            <div class="battle-status" id="battle-status" role="status">
+              素材载入中
+            </div>
+          </div>
+          <div class="target-hud">
+            <span class="fighter-title">影卫 · 训练对手</span>
+            <div
+              class="health-track"
+              role="progressbar"
+              aria-label="目标生命"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="100"
+              id="health-track"
+            >
+              <div id="health-fill"></div>
+            </div>
+            <div class="target-stats">
+              <span id="target-hp">100 / 100</span
+              ><span id="hit-count">命中 0 · 伤害 0</span>
+            </div>
+          </div>
+        </div>
+        <div class="arena-loading" id="loading" role="status">
+          正在准备演武场…
+        </div>
+        <div class="arena-bottom">
+          <div id="movement" class="movement" role="group" aria-label="移动">
+            <button type="button" data-direction="-1" aria-label="向左移动">
+              <span aria-hidden="true">←</span><kbd>A</kbd>
+            </button>
+            <button type="button" data-direction="1" aria-label="向右移动">
+              <span aria-hidden="true">→</span><kbd>D</kbd>
+            </button>
+          </div>
+          <div class="stage-distance" id="distance">距离 0px</div>
+        </div>
+      </section>
+      <div class="timeline" aria-label="招式时间轴">
+        <div class="timeline-head">
+          <span id="move-name">待命</span><span id="move-time">—</span>
+        </div>
+        <div class="timeline-track" id="timeline-track">
+          <div id="timeline-progress"></div>
+        </div>
+      </div>
+      <section class="control-panel" aria-label="招式控制">
+        <div
+          id="moves"
+          class="move-grid"
+          role="group"
+          aria-label="攻击招式"
+        ></div>
+        <div class="toolbar" role="group" aria-label="调试工具">
+          <div class="speed-control" role="group" aria-label="播放速度">
+            <button type="button" data-speed="1" aria-pressed="true">1×</button>
+            <button type="button" data-speed="0.5" aria-pressed="false">
+              ½×
+            </button>
+            <button type="button" data-speed="0.25" aria-pressed="false">
+              ¼×
+            </button>
+          </div>
+          <button type="button" id="pause" aria-pressed="false">
+            <span aria-hidden="true">⏸</span> 暂停
+          </button>
+          <button type="button" id="step" aria-label="前进一帧">逐帧</button>
+          <button type="button" id="range" aria-pressed="false">
+            命中范围
+          </button>
+          <button type="button" id="reset">重置</button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/lab/lab.ts"></script>
+  </body>
+</html>
