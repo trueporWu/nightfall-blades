@@ -1,6 +1,6 @@
 import "./lab.css";
 import swordAtlas from "./sword-atlas.json";
-import swordHeavyAtlas from "./sword-heavy-atlas.json";
+import swordComboAtlas from "./sword-combo-atlas.json";
 import fistAtlas from "./fist-atlas.json";
 import { bladeSound, sound, scoreMode, unlock } from "../sound";
 import { art, backdrop, sprite } from "../render";
@@ -66,7 +66,7 @@ const directionButtons = Array.from(
 const fx = new Effects();
 
 let swordArt: HTMLImageElement;
-let swordHeavyArt: HTMLImageElement;
+let swordComboArt: HTMLImageElement;
 let fistArt: HTMLImageElement;
 const bladePoses: Record<string, number> = {
   idle: 0,
@@ -83,13 +83,17 @@ const bladePoses: Record<string, number> = {
 const swordPoses: Record<string, number> = {
   idle: 0,
   run: 1,
-  slash: 2,
-  thrust: 2,
-  overhead: 3,
-  anticipation: 4,
-  uppercut: 5,
-  downslash: 6,
   hurt: 7,
+};
+const swordComboPoses: Record<string, number> = {
+  risePrep: 0,
+  riseCut: 1,
+  riseEnd: 2,
+  returnCut: 3,
+  returnEnd: 4,
+  heavyCoil: 5,
+  heavySweep: 6,
+  heavyEnd: 7,
 };
 const fistPoses: Record<string, number> = {
   idle: 0,
@@ -105,7 +109,7 @@ const fistPoses: Record<string, number> = {
 // A pose is anchored to the midpoint of the supporting feet. Keep the idle
 // height as the scale reference even when the fighter crouches or reaches.
 const swordPivots = [0.47, 0.56, 0.31, 0.5, 0.62, 0.33, 0.34, 0.53];
-const swordHeavyPivots = [0.44, 0.33];
+const swordComboPivots = [0.61, 0.49, 0.61, 0.39, 0.61, 0.53, 0.41, 0.48];
 const fistPivots = [0.47, 0.54, 0.51, 0.45, 0.45, 0.43, 0.47, 0.47];
 
 async function image(path: string) {
@@ -123,8 +127,8 @@ async function loadArt() {
     image("art/lab/sword.png").then((img) => {
       swordArt = img;
     }),
-    image("art/lab/sword-heavy.png").then((img) => {
-      swordHeavyArt = img;
+    image("art/lab/sword-combo.png").then((img) => {
+      swordComboArt = img;
     }),
     image("art/lab/fist.png").then((img) => {
       fistArt = img;
@@ -138,34 +142,25 @@ function customSprite(
   dir: number,
   mode: "sword" | "fist",
 ) {
-  const heavyPose =
-    mode === "sword"
-      ? pose === "cleaveMid"
-        ? 0
-        : pose === "cleaveFinish"
-          ? 1
-          : -1
-      : -1;
-  const heavy = heavyPose >= 0;
-  const sheet = heavy ? swordHeavyArt : mode === "sword" ? swordArt : fistArt;
-  const atlas = heavy
-    ? swordHeavyAtlas
+  const comboPose = mode === "sword" ? swordComboPoses[pose] : undefined;
+  const combo = comboPose !== undefined;
+  const sheet = combo ? swordComboArt : mode === "sword" ? swordArt : fistArt;
+  const atlas = combo
+    ? swordComboAtlas
     : mode === "sword"
       ? swordAtlas
       : fistAtlas;
   const poses = mode === "sword" ? swordPoses : fistPoses;
-  const pivots = heavy
-    ? swordHeavyPivots
+  const pivots = combo
+    ? swordComboPivots
     : mode === "sword"
       ? swordPivots
       : fistPivots;
-  const id = heavy ? heavyPose : (poses[pose] ?? 0);
+  const id = comboPose ?? poses[pose] ?? 0;
   const [sx, sy, sw, sh] = atlas[id];
-  // The supplementary close-up sheet was generated at twice the base atlas
-  // scale; normalize it to the same body proportions as the ordinary sword.
-  const scale =
-    (SOURCE_HEIGHT / (heavy ? swordAtlas[0][3] * 2 : atlas[0][3])) *
-    (mode === "sword" && !heavy && id === 3 ? 1.18 : 1);
+  // The new grounded sequence uses the original sword idle pose as its scale
+  // reference, so lowering the stance never stretches the character.
+  const scale = SOURCE_HEIGHT / (combo ? swordAtlas[0][3] : atlas[0][3]);
   c.save();
   c.translate(Math.round(position.x), Math.round(position.y));
   c.scale(dir, 1);

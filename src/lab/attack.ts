@@ -7,6 +7,7 @@ export type Point = { x: number; y: number };
 export type MoveIndex = 0 | 1 | 2 | 3;
 type SwingPose = 2 | 5 | 10 | 11 | 12;
 type PoseMap = Readonly<Record<SwingPose, Pose>>;
+type GroundPoseSequence = readonly [prepare: Pose, contact: Pose, finish: Pose];
 
 /** Local coordinates use the fighter's feet as origin. Angles use screen-space radians. */
 export type Trajectory =
@@ -57,6 +58,7 @@ export type MoveDefinition = {
   soundAt: number;
   swing: Swing;
   poseMap: PoseMap;
+  groundPoses?: GroundPoseSequence;
   strikes: readonly [Strike];
   comboNext?: string;
 };
@@ -64,6 +66,7 @@ export type MoveDefinition = {
 type Variant = {
   label: string;
   poses: PoseMap;
+  groundPoses?: GroundPoseSequence;
   damage: number;
   reach?: number;
   backReach?: number;
@@ -99,7 +102,7 @@ function arc(
   start: number,
   end: number,
   rotation = 0,
-): Trajectory {
+): Extract<Trajectory, { kind: "arc" }> {
   return {
     kind: "arc",
     center: point(cx, cy),
@@ -147,6 +150,43 @@ function steelEffect(
     options,
   };
 }
+
+// A single authored trajectory drives both the debug path and PixelFX's actual
+// crescent. PixelFX operates at half the lab's logical resolution.
+function swordArcEffect(
+  path: Extract<Trajectory, { kind: "arc" }>,
+  width: number,
+  heavy = false,
+): StrikeEffect {
+  return steelEffect("slash", 1, heavy, {
+    radius: path.radiusX / 2,
+    slashArc: {
+      cx: path.center.x / 2,
+      cy: path.center.y / 2,
+      sy: path.radiusY / path.radiusX,
+      rot: path.rotation ?? 0,
+      a0: path.start,
+      a1: path.end,
+      W: width / 2,
+    },
+  });
+}
+
+// The first two attacks share the same physical arc with opposite travel
+// directions. The third starts on the facing side and circles across the
+// waist toward the rear, without a downward strike or airborne motion.
+const swordRise = arc(17, -65, 121, 61, 110, -110);
+const swordReturn = {
+  ...swordRise,
+  start: swordRise.end,
+  end: swordRise.start,
+};
+const swordSweep = arc(9, -54, 151, 29, 10, 170);
+const swordHeavyPoses: GroundPoseSequence = [
+  "heavyCoil",
+  "heavySweep",
+  "heavyEnd",
+];
 
 const fistPalette = ["#814c32", "#d28743", "#f8cd81", "#fff4c7"];
 function fistEffect(
@@ -201,34 +241,36 @@ const profiles: Record<Weapon, readonly [Variant, Variant, Variant, Variant]> =
     ],
     sword: [
       {
-        label: "轻击一 · 平剑斩",
+        label: "轻击一 · 横斩",
         poses: bladePoses,
+        groundPoses: ["risePrep", "riseCut", "riseEnd"],
         damage: 19,
-        trajectory: arc(22, -64, 116, 61, -102, 80, 3),
-        effect: steelEffect("slash", 1, false, { radius: 46 }),
+        trajectory: swordRise,
+        effect: swordArcEffect(swordRise, 24),
       },
       {
-        label: "轻击二 · 回剑斩",
+        label: "轻击二 · 回剑",
         poses: bladePoses,
+        groundPoses: ["riseEnd", "returnCut", "returnEnd"],
         damage: 19,
-        trajectory: arc(17, -62, 123, 67, 92, -105, -4),
-        effect: steelEffect("double", 1),
+        trajectory: swordReturn,
+        effect: swordArcEffect(swordReturn, 24),
       },
       {
-        label: "轻击三 · 终结斩",
+        label: "轻击三 · 重劈",
         poses: bladePoses,
+        groundPoses: swordHeavyPoses,
         damage: 37,
-        trajectory: arc(30, -65, 132, 75, -113, 84),
-        effect: steelEffect("heavy", 1),
+        trajectory: swordSweep,
+        effect: swordArcEffect(swordSweep, 30),
       },
       {
         label: "重击 · 重剑劈",
-        // Use the same Swing frame phases, but assign sword poses showing a
-        // continuous cutting arc instead of the ordinary extended thrust pose.
-        poses: { ...bladePoses, 2: "cleaveMid", 12: "cleaveFinish" },
+        poses: bladePoses,
+        groundPoses: swordHeavyPoses,
         damage: 39,
-        trajectory: arc(30, -62, 132, 81, -115, 14),
-        effect: steelEffect("heavy", 1, true, { endHeight: 24 }),
+        trajectory: swordSweep,
+        effect: swordArcEffect(swordSweep, 36, true),
       },
     ],
     fist: [
@@ -297,6 +339,7 @@ function createMove(
     soundAt: wind * swing.cut.start,
     swing,
     poseMap: data.poses,
+    groundPoses: data.groundPoses,
     strikes: [
       {
         at: wind,
@@ -331,6 +374,13 @@ export function sampleSwingPose(move: MoveDefinition, age: number): SwingPose {
 }
 
 export function samplePose(move: MoveDefinition, age: number): Pose {
+  if (move.groundPoses) {
+    if (age < move.wind) return move.groundPoses[0];
+    // Retain the contact drawing through hitstop and the first part of
+    // original recovery, then hold the finishing stance into the next move.
+    if (age < move.wind + move.recovery * 0.3) return move.groundPoses[1];
+    return move.groundPoses[2];
+  }
   return move.poseMap[sampleSwingPose(move, age)];
 }
 

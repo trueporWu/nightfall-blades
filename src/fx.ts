@@ -220,6 +220,16 @@ export type EffectOptions = {
   radius?: number;
   endHeight?: number;
   palette?: string[];
+  /** Sword-slash ellipse geometry in PixelFX's half-resolution coordinates and radians. */
+  slashArc?: {
+    cx: number;
+    cy: number;
+    sy: number;
+    rot: number;
+    a0: number;
+    a1: number;
+    W: number;
+  };
 };
 type Instance = {
   fx: ReturnType<typeof createFx>;

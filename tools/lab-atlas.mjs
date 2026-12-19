@@ -4,12 +4,12 @@ import sharp from "sharp";
 
 const weapon = process.argv[2] ?? "fist";
 assert(
-  ["fist", "sword", "sword-heavy"].includes(weapon),
-  "Expected fist, sword or sword-heavy",
+  ["fist", "sword", "sword-combo"].includes(weapon),
+  "Expected fist, sword or sword-combo",
 );
 const output = `public/art/lab/${weapon}.png`;
-const rowCount = weapon === "sword-heavy" ? 1 : 2;
-const columnCount = weapon === "sword-heavy" ? 2 : 4;
+const rowCount = 2;
+const columnCount = 4;
 
 // Long straight swords can project into the adjoining column. When given a
 // source sheet, separate its eight alpha-connected figures and repack them
