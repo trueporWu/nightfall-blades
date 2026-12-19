@@ -64,6 +64,10 @@ const directionButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-direction]"),
 );
 const fx = new Effects();
+const groundLayer = document.createElement("canvas");
+groundLayer.width = W / 2;
+groundLayer.height = H / 2;
+const groundContext = groundLayer.getContext("2d")!;
 
 let swordArt: HTMLImageElement;
 let swordComboArt: HTMLImageElement;
@@ -210,6 +214,15 @@ interface Fragment {
   color: string;
 }
 
+interface GroundScar {
+  x: number;
+  y: number;
+  rim: Point[];
+  hole: Point[];
+  cracks: Point[][];
+  chips: { x: number; y: number; size: number }[];
+}
+
 const hero: Point = { x: START_X, y: GROUND };
 const target = {
   x: TARGET_X,
@@ -239,6 +252,7 @@ let combo = 0;
 let labels: FloatLabel[] = [];
 let lights: Light[] = [];
 let fragments: Fragment[] = [];
+const groundScars: GroundScar[] = [];
 let running = false;
 let ready = false;
 let paused = false;
@@ -306,6 +320,8 @@ function reset() {
   labels = [];
   lights = [];
   fragments = [];
+  groundScars.length = 0;
+  rebuildGround();
   totalDamage = hits = 0;
   running = false;
   keys.clear();
@@ -439,6 +455,131 @@ function spray(
   if (fragments.length > 240) fragments.splice(0, fragments.length - 240);
 }
 
+// The stage floor is seen from a shallow overhead angle. Store the fractured
+// stone geometry at contact time and rasterize at the original FX resolution.
+// Nothing is re-randomized between frames, and old marks have a strict bound.
+function breakGround(
+  actor: Point,
+  dir: number,
+  offset: number,
+  radius: number,
+  color: number,
+) {
+  const x = Math.round(actor.x + dir * offset);
+  const y = GROUND;
+  const jitter = (min: number, max: number) =>
+    min + Math.random() * (max - min);
+  const origin = Math.random() * Math.PI;
+  const polar = (angle: number, length: number): Point => ({
+    x: Math.round(Math.cos(angle) * length),
+    y: Math.round(Math.sin(angle) * length * 0.32),
+  });
+  const rim: Point[] = [],
+    hole: Point[] = [],
+    cracks: Point[][] = [];
+  for (let i = 0; i < 9; i++) {
+    const angle = origin + (i / 9) * Math.PI * 2;
+    rim.push(polar(angle, radius * jitter(0.48, 0.66)));
+    hole.push(polar(angle, radius * jitter(0.13, 0.23)));
+  }
+  for (let i = 0; i < 8; i++) {
+    const angle = origin + (i / 8) * Math.PI * 2 + jitter(-0.14, 0.14);
+    const length = radius * jitter(0.72, 1);
+    const path = [{ x: 0, y: 0 }];
+    for (const fraction of [0.25, 0.48, 0.75, 1]) {
+      path.push(polar(angle + jitter(-0.22, 0.22), length * fraction));
+    }
+    cracks.push(path);
+    if (i % 2 === 0) {
+      const fork = angle + (i % 4 ? -0.48 : 0.48);
+      cracks.push([
+        path[2],
+        polar(fork, length * 0.65),
+        polar(fork + jitter(-0.18, 0.18), length * 0.93),
+      ]);
+    }
+  }
+  const chips = Array.from({ length: 10 }, () => ({
+    ...polar(jitter(0, Math.PI * 2), radius * jitter(0.25, 0.68)),
+    size: jitter(4, 10),
+  }));
+  groundScars.push({ x, y, rim, hole, cracks, chips });
+  if (groundScars.length > 8) groundScars.shift();
+  rebuildGround();
+  // The sword arc and ground impact are separate effects. The original slam
+  // supplies the shockwave, rock spray, dust and light without duplicating them.
+  fx.add("slam", x, y, dir, color, 0, { reach: radius * 0.75 });
+  sound("stone", x);
+}
+
+function rebuildGround() {
+  const g = groundContext;
+  g.clearRect(0, 0, groundLayer.width, groundLayer.height);
+  g.save();
+  g.scale(0.5, 0.5);
+  const path = (points: readonly Point[], dy = 0) => {
+    g.beginPath();
+    for (const [i, point] of points.entries()) {
+      if (i === 0) g.moveTo(point.x, point.y + dy);
+      else g.lineTo(point.x, point.y + dy);
+    }
+  };
+  for (const mark of groundScars) {
+    g.save();
+    g.translate(mark.x, mark.y);
+    // Dark bed, offset broken lips and bright stone edges distinguish a
+    // recessed fissure from a flat painted stroke on the moonlit path.
+    path(mark.rim);
+    g.closePath();
+    g.fillStyle = "#17162172";
+    g.fill();
+    g.lineJoin = "bevel";
+    g.lineCap = "square";
+    for (const crack of mark.cracks) {
+      path(crack, 2);
+      g.strokeStyle = "#b5aa8baf";
+      g.lineWidth = 3;
+      g.stroke();
+      path(crack);
+      g.strokeStyle = "#0b0c13e8";
+      g.lineWidth = 4;
+      g.stroke();
+    }
+    for (const chip of mark.chips) {
+      const { x, y, size } = chip;
+      const piece = [
+        { x: x - size, y },
+        { x: x - size * 0.35, y: y - size * 0.48 },
+        { x: x + size * 0.8, y: y - size * 0.2 },
+        { x: x + size, y: y + size * 0.24 },
+        { x: x - size * 0.1, y: y + size * 0.4 },
+      ];
+      path(piece, 2);
+      g.closePath();
+      g.fillStyle = "#15141dd9";
+      g.fill();
+      path(piece);
+      g.closePath();
+      g.fillStyle = "#706d78";
+      g.fill();
+      path(piece.slice(0, 3));
+      g.strokeStyle = "#b7ae96";
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    path(mark.hole, 2);
+    g.closePath();
+    g.fillStyle = "#918979";
+    g.fill();
+    path(mark.hole);
+    g.closePath();
+    g.fillStyle = "#171522";
+    g.fill();
+    g.restore();
+  }
+  g.restore();
+}
+
 function contact(run: ActiveMove, strike: Strike) {
   const actor = attackPosition(run, strike.at);
   const effect = strike.effect;
@@ -452,11 +593,27 @@ function contact(run: ActiveMove, strike: Strike) {
     undefined,
     effect.options,
   );
+  const groundDamage = strike.groundDamage;
+  if (groundDamage) {
+    breakGround(
+      actor,
+      run.dir,
+      groundDamage.offset,
+      groundDamage.radius,
+      effect.color,
+    );
+    impulse = run.dir * (strike.impulse + 3);
+    kick(8, run.dir);
+    impactZoom = Math.max(impactZoom, 1.18);
+  }
   const center = targetCenter();
   const isHit =
     target.hp > 0 && resolveHit(strike, actor, run.dir, center, TARGET_RADIUS);
   if (!isHit) {
-    setStatus(`${run.move.label} · 挥空`, "miss");
+    setStatus(
+      `${run.move.label} · 挥空${groundDamage ? " · 破地" : ""}`,
+      "miss",
+    );
     labels.push({
       x: actor.x + run.dir * 80,
       y: actor.y - 125,
@@ -485,9 +642,9 @@ function contact(run: ActiveMove, strike: Strike) {
   }
   target.dead = target.hp === 0 ? 1300 : 0;
   freeze = feedback.stop ? Math.max(freeze, strike.hitstop) : freeze;
-  impulse = run.dir * strike.impulse;
+  if (!groundDamage) impulse = run.dir * strike.impulse;
   kick(strike.launch ? 4 : 1, run.dir);
-  if (strike.launch) impactZoom = 1;
+  if (strike.launch) impactZoom = Math.max(impactZoom, 1);
   const color = weaponColors[weapon];
   fx.add(
     effect.impact,
@@ -521,7 +678,10 @@ function contact(run: ActiveMove, strike: Strike) {
       center.x,
       true,
     );
-  setStatus(`${run.move.label} · 命中 −${damage}`, "hit");
+  setStatus(
+    `${run.move.label} · 命中 −${damage}${groundDamage ? " · 破地" : ""}`,
+    "hit",
+  );
   labels.push({
     x: center.x,
     y: center.y - 31,
@@ -744,6 +904,7 @@ function render() {
   }
   backdrop(c, simulationTime / 1000, false);
   c.imageSmoothingEnabled = false;
+  if (groundScars.length) c.drawImage(groundLayer, 0, 0, W, H);
   const actor = active ? attackPosition(active, active.age) : hero;
   if (feedback.light) {
     c.save();
@@ -847,6 +1008,7 @@ function updateHud(actorX: number) {
   canvas.dataset.targetHp = String(target.hp);
   canvas.dataset.paused = String(paused);
   canvas.dataset.combo = String(combo);
+  canvas.dataset.groundDamage = String(groundScars.length);
 }
 
 function setPaused(next: boolean) {

@@ -45,6 +45,8 @@ export type Strike = {
   backReach: number;
   trajectory: Trajectory;
   effect: StrikeEffect;
+  /** Permanent ground scar centered at the strike's forward offset (logical px). */
+  groundDamage?: { offset: number; radius: number };
 };
 
 export type MoveDefinition = {
@@ -72,6 +74,7 @@ type Variant = {
   backReach?: number;
   trajectory: Trajectory;
   effect: StrikeEffect;
+  groundDamage?: Strike["groundDamage"];
 };
 
 const point = (x: number, y: number): Point => ({ x, y });
@@ -172,20 +175,19 @@ function swordArcEffect(
   });
 }
 
-// The first two attacks share the same physical arc with opposite travel
-// directions. The third starts on the facing side and circles across the
-// waist toward the rear, without a downward strike or airborne motion.
+// The first sword cut sweeps forward from behind the waist; the second and third share a
+// vertical arc with opposite travel directions.
 const swordRise = arc(17, -65, 121, 61, 110, -110);
 const swordReturn = {
   ...swordRise,
   start: swordRise.end,
   end: swordRise.start,
 };
-const swordSweep = arc(9, -54, 151, 29, 10, 170);
-const swordHeavyPoses: GroundPoseSequence = [
-  "heavyCoil",
-  "heavySweep",
-  "heavyEnd",
+const swordSweep = arc(9, -54, 151, 29, 170, 10);
+const swordDownPoses: GroundPoseSequence = [
+  "riseEnd",
+  "returnCut",
+  "returnEnd",
 ];
 
 const fistPalette = ["#814c32", "#d28743", "#f8cd81", "#fff4c7"];
@@ -243,34 +245,35 @@ const profiles: Record<Weapon, readonly [Variant, Variant, Variant, Variant]> =
       {
         label: "轻击一 · 横斩",
         poses: bladePoses,
+        groundPoses: ["heavyCoil", "heavySweep", "heavyEnd"],
+        damage: 19,
+        trajectory: swordSweep,
+        effect: swordArcEffect(swordSweep, 22),
+      },
+      {
+        label: "轻击二 · 撩剑式",
+        poses: bladePoses,
         groundPoses: ["risePrep", "riseCut", "riseEnd"],
         damage: 19,
         trajectory: swordRise,
         effect: swordArcEffect(swordRise, 24),
       },
       {
-        label: "轻击二 · 回剑",
-        poses: bladePoses,
-        groundPoses: ["riseEnd", "returnCut", "returnEnd"],
-        damage: 19,
-        trajectory: swordReturn,
-        effect: swordArcEffect(swordReturn, 24),
-      },
-      {
         label: "轻击三 · 重劈",
         poses: bladePoses,
-        groundPoses: swordHeavyPoses,
+        groundPoses: swordDownPoses,
         damage: 37,
-        trajectory: swordSweep,
-        effect: swordArcEffect(swordSweep, 30),
+        trajectory: swordReturn,
+        effect: swordArcEffect(swordReturn, 34),
       },
       {
         label: "重击 · 重剑劈",
         poses: bladePoses,
-        groundPoses: swordHeavyPoses,
+        groundPoses: swordDownPoses,
         damage: 39,
-        trajectory: swordSweep,
-        effect: swordArcEffect(swordSweep, 36, true),
+        trajectory: swordReturn,
+        effect: swordArcEffect(swordReturn, 48, true),
+        groundDamage: { offset: 90, radius: 80 },
       },
     ],
     fist: [
@@ -352,6 +355,7 @@ function createMove(
         backReach: data.backReach ?? 45,
         trajectory: data.trajectory,
         effect: data.effect,
+        groundDamage: data.groundDamage,
       },
     ],
     comboNext:

@@ -189,11 +189,15 @@ for (let index = 0; index < 4; index++) {
 // Sword-only ground atlas phases follow the reference motion within the
 // existing wind/recovery clock. All four still have precisely one contact.
 const swordMoves = moves.filter((move) => move.weapon === "sword");
+assert.deepEqual(
+  swordMoves.map((move) => move.label),
+  ["轻击一 · 横斩", "轻击二 · 撩剑式", "轻击三 · 重劈", "重击 · 重剑劈"],
+);
 const swordSequences = [
+  ["heavyCoil", "heavySweep", "heavyEnd"],
   ["risePrep", "riseCut", "riseEnd"],
   ["riseEnd", "returnCut", "returnEnd"],
-  ["heavyCoil", "heavySweep", "heavyEnd"],
-  ["heavyCoil", "heavySweep", "heavyEnd"],
+  ["riseEnd", "returnCut", "returnEnd"],
 ];
 swordMoves.forEach((move, index) => {
   const [prep, cut, finish] = swordSequences[index];
@@ -217,13 +221,20 @@ swordMoves.forEach((move, index) => {
   close(slashArc.a1, path.end, "effect shared end angle");
 });
 assert.equal(
-  samplePose(swordMoves[0], swordMoves[0].duration),
-  samplePose(swordMoves[1], 0),
-  "return cut inherits the raised end pose of the rising cut",
+  samplePose(swordMoves[1], swordMoves[1].duration),
+  samplePose(swordMoves[2], 0),
+  "third cut inherits the raised end pose of the rising cut",
 );
-const [rise, down, sweep, swordHeavy] = swordMoves.map(
+const [sweep, rise, down, swordHeavy] = swordMoves.map(
   (move) => move.strikes[0],
 );
+assert.ok(sampleTrajectory(sweep.trajectory, 0).x < 0, "sweep winds up behind");
+assert.ok(sampleTrajectory(sweep.trajectory, 1).x > 0, "sweep cuts forward");
+for (const dir of [1, -1]) {
+  const path = trajectoryPoints(sweep, actor, dir);
+  assert.ok((path[0].x - actor.x) * dir < 0, "mirrored sweep begins behind");
+  assert.ok((path.at(-1).x - actor.x) * dir > 0, "mirrored sweep ends ahead");
+}
 assert.ok(rise.trajectory.start > rise.trajectory.end, "rising direction");
 assert.ok(down.trajectory.start < down.trajectory.end, "reverse direction");
 assert.deepEqual(
@@ -234,26 +245,43 @@ assert.deepEqual(
   sampleTrajectory(rise.trajectory, 1),
   sampleTrajectory(down.trajectory, 0),
 );
-assert.deepEqual(
-  sweep.trajectory,
-  swordHeavy.trajectory,
-  "F3 / G same low sweep",
-);
 assert.ok(sweep.trajectory.radiusY < sweep.trajectory.radiusX * 0.25);
 assert.ok(
-  swordHeavy.effect.options.slashArc.W > sweep.effect.options.slashArc.W,
+  down.effect.options.slashArc.W > sweep.effect.options.slashArc.W &&
+    down.effect.options.slashArc.W > rise.effect.options.slashArc.W,
+  "third light is more substantial than both preceding cuts",
 );
+
+assert.deepEqual(
+  moves.filter((move) => move.strikes[0].groundDamage).map((move) => move.id),
+  ["sword-heavy"],
+  "only sword G leaves a lasting ground scar",
+);
+assert.strictEqual(swordMoves[3].groundPoses, swordMoves[2].groundPoses);
+assert.strictEqual(swordHeavy.trajectory, down.trajectory);
+assert.equal(swordHeavy.effect.trail, "slash");
+assert.ok(
+  swordHeavy.effect.options.slashArc.W > down.effect.options.slashArc.W,
+);
+assert.equal(down.effect.options.slashArc.W * 2, 34);
+assert.equal(swordHeavy.effect.options.slashArc.W * 2, 48);
+assert.equal(swordHeavy.effect.impact, "crit");
+assert.equal(swordHeavy.effect.impactAge, 0.079);
+assert.ok(
+  swordHeavy.impulse > down.impulse && swordHeavy.hitstop > down.hitstop,
+);
+assert.deepEqual(swordHeavy.groundDamage, { offset: 90, radius: 80 });
 
 // Inspect real PixelFX raster frames, not merely geometry labels. The same
 // module starts from below/above for rising/return, then shows a broad arc
 // at the 0.06s contact age. The low sweep remains far above the floor.
-function slashPixels(options, age) {
+function slashPixels(options, age, flip = false) {
   const width = 240,
     height = 160,
     x = 120,
     y = 120;
   const frame = createFrame(width, height);
-  const fx = createFx(swordSlash, { x, y, seed: 5, ...options });
+  const fx = createFx(swordSlash, { x, y, seed: 5, flip, ...options });
   fx.update(age);
   fx.draw(frame);
   const points = [];
@@ -272,7 +300,7 @@ assert.ok(
   downStart.every((p) => p.y < 80),
   "return starts high",
 );
-for (const strike of [rise, down]) {
+for (const strike of [rise, down, swordHeavy]) {
   const contact = slashPixels(strike.effect.options, 0.06);
   assert.ok(
     contact.some((p) => p.y < 69),
@@ -283,26 +311,49 @@ for (const strike of [rise, down]) {
     "full vertical contact arc below",
   );
 }
-for (const strike of [sweep, swordHeavy]) {
-  const contact = slashPixels(strike.effect.options, 0.06);
+const horizontal = slashPixels(sweep.effect.options, 0.06);
+for (const flip of [false, true]) {
+  const dir = flip ? -1 : 1;
+  const early = slashPixels(sweep.effect.options, 0.003, flip);
+  const forward = slashPixels(sweep.effect.options, 0.015, flip);
   assert.ok(
-    contact.some((p) => p.x < 60),
-    "low sweep reaches behind",
+    early.every((p) => (p.x - 120) * dir < 0),
+    "horizontal crescent first appears on the rear side",
   );
   assert.ok(
-    contact.some((p) => p.x > 180),
-    "low sweep reaches forward",
-  );
-  assert.ok(
-    contact.every((p) => p.y < 115 && p.y > 78),
-    "low sweep stays near the body, off the ground",
+    forward.some((p) => (p.x - 120) * dir > 55),
+    "horizontal crescent advances in the direction the fighter faces",
   );
 }
 assert.ok(
-  slashPixels(swordHeavy.effect.options, 0.06).length >
-    slashPixels(sweep.effect.options, 0.06).length,
-  "independent heavy has more substantial trail",
+  horizontal.some((p) => p.x <= 65),
+  "low sweep reaches behind",
 );
+assert.ok(
+  horizontal.some((p) => p.x > 180),
+  "low sweep reaches forward",
+);
+assert.ok(
+  horizontal.every((p) => p.y < 115 && p.y > 78),
+  "low sweep stays near the body, off the ground",
+);
+assert.ok(
+  slashPixels(down.effect.options, 0.06).length >
+    slashPixels(rise.effect.options, 0.06).length,
+  "third cut has more substantial trail",
+);
+for (const flip of [false, true]) {
+  const early = slashPixels(swordHeavy.effect.options, 0.003, flip);
+  assert.ok(
+    early.every((p) => p.y < 80),
+    "G starts above in either facing direction",
+  );
+  assert.ok(
+    slashPixels(swordHeavy.effect.options, 0.06, flip).length >
+      slashPixels(down.effect.options, 0.06, flip).length,
+    "G uses the same wide downward arc with visibly greater thickness",
+  );
+}
 
 const bladeHeavy = moves.find((move) => move.id === "blade-heavy");
 assert.equal(samplePose(bladeHeavy, bladeHeavy.wind), "downslash");
@@ -321,5 +372,5 @@ assert.ok(floorCut.slice(89 * 200).some(Boolean), "blade reaches the floor");
 assert.ok(!bodyCut.slice(89 * 200).some(Boolean), "sword arc crosses the body");
 assert.ok(bodyCut.slice(25 * 200, 89 * 200).some(Boolean), "visible sword arc");
 console.log(
-  "Attack lab: 12 moves, original Swing timing, sword ground poses and direction-specific PixelFX frame tests passed.",
+  "Attack lab: 12 moves, original Swing timing, sword sweep/rise/downward cleave, and G ground destruction passed.",
 );
