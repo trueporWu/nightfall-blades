@@ -3,6 +3,7 @@ import swordAtlas from "./sword-atlas.json";
 import swordComboAtlas from "./sword-combo-atlas.json";
 import swordRunAtlas from "./sword-run-atlas.json";
 import fistAtlas from "./fist-atlas.json";
+import fistRunAtlas from "./fist-run-atlas.json";
 import { bladeSound, sound, scoreMode, unlock } from "../sound";
 import { art, backdrop, sprite } from "../render";
 import { Effects } from "../fx";
@@ -24,7 +25,7 @@ const W = 960;
 const H = 540;
 const GROUND = 444;
 const FRAME = 1000 / 60;
-const SWORD_RUN_FRAME_MS = 55;
+const RUN_FRAME_MS = 55;
 const GROUND_REPAIR_MS = 2000;
 const TARGET_RADIUS = 27;
 const SOURCE_HEIGHT = 119;
@@ -76,6 +77,7 @@ let swordArt: HTMLImageElement;
 let swordComboArt: HTMLImageElement;
 let swordRunArt: HTMLImageElement;
 let fistArt: HTMLImageElement;
+let fistRunArt: HTMLImageElement;
 const bladePoses: Record<string, number> = {
   idle: 0,
   run: 1,
@@ -127,6 +129,14 @@ const swordRunPivots: readonly [number, number][] = [
   [0.684, 0.995],
 ];
 const fistPivots = [0.47, 0.54, 0.51, 0.45, 0.45, 0.43, 0.47, 0.47];
+const fistRunPivots: readonly [number, number][] = [
+  [0.567, 0.995],
+  [0.564, 0.995],
+  [0.608, 0.995],
+  [0.525, 0.995],
+  [0.57, 0.995],
+  [0.59, 0.995],
+];
 
 async function image(path: string) {
   const img = new Image();
@@ -151,6 +161,9 @@ async function loadArt() {
     }),
     image("art/lab/fist.png").then((img) => {
       fistArt = img;
+    }),
+    image("art/lab/fist-run.png").then((img) => {
+      fistRunArt = img;
     }),
   ]);
 }
@@ -182,12 +195,21 @@ function customSprite(
   drawAtlasFrame(sheet, atlas[id], [pivots[id], 1], scale, position, dir);
 }
 
-function swordRunSprite(frame: number, position: Point, dir: number) {
+function runSprite(
+  mode: "sword" | "fist",
+  frame: number,
+  position: Point,
+  dir: number,
+) {
+  const sword = mode === "sword";
+  const atlas = sword ? swordRunAtlas : fistRunAtlas;
+  const pivots = sword ? swordRunPivots : fistRunPivots;
+  const idleAtlas = sword ? swordAtlas : fistAtlas;
   drawAtlasFrame(
-    swordRunArt,
-    swordRunAtlas[frame],
-    swordRunPivots[frame],
-    SOURCE_HEIGHT / swordAtlas[0][3],
+    sword ? swordRunArt : fistRunArt,
+    atlas[frame],
+    pivots[frame],
+    SOURCE_HEIGHT / idleAtlas[0][3],
     position,
     dir,
   );
@@ -842,11 +864,11 @@ function advance(dt: number) {
     if (dir) {
       facing = dir;
       hero.x = clampX(hero.x + dir * local * 0.249);
-      const swordStart = weapon === "sword" && !running;
-      if (swordStart) walkTime = 0;
+      const cycleStart = weapon !== "blade" && !running;
+      if (cycleStart) walkTime = 0;
       walkTime += local;
-      const cadence = weapon === "sword" ? SWORD_RUN_FRAME_MS * 3 : 280;
-      if (swordStart || walkTime % cadence < local) sound("step", hero.x);
+      const cadence = weapon === "blade" ? 280 : RUN_FRAME_MS * 3;
+      if (cycleStart || walkTime % cadence < local) sound("step", hero.x);
     }
     running = Boolean(dir);
   }
@@ -981,9 +1003,10 @@ function render() {
     : running
       ? "run"
       : "idle";
-  const swordRunFrame =
-    weapon === "sword" && pose === "run"
-      ? Math.floor(walkTime / SWORD_RUN_FRAME_MS) % swordRunAtlas.length
+  const runFrame =
+    weapon !== "blade" && pose === "run"
+      ? Math.floor(walkTime / RUN_FRAME_MS) %
+        (weapon === "sword" ? swordRunAtlas.length : fistRunAtlas.length)
       : null;
   if (weapon === "blade") {
     const id = active
@@ -992,11 +1015,13 @@ function render() {
         ? [1, 3, 4, 3][Math.floor(walkTime / 83) % 4]
         : (bladePoses[pose] ?? 0);
     sprite(c, 0, id, actor.x, actor.y, SOURCE_HEIGHT, facing);
-  } else if (swordRunFrame !== null) {
-    swordRunSprite(swordRunFrame, actor, facing);
+  } else if (runFrame !== null) {
+    runSprite(weapon, runFrame, actor, facing);
   } else customSprite(pose, actor, facing, weapon);
   canvas.dataset.swordRunFrame =
-    swordRunFrame === null ? "" : String(swordRunFrame);
+    weapon === "sword" && runFrame !== null ? String(runFrame) : "";
+  canvas.dataset.fistRunFrame =
+    weapon === "fist" && runFrame !== null ? String(runFrame) : "";
   drawOpponent();
   fx.draw(c, false);
   if (feedback.debris)
