@@ -4,15 +4,15 @@ import sharp from "sharp";
 
 const weapon = process.argv[2] ?? "fist";
 assert(
-  ["fist", "sword", "sword-combo"].includes(weapon),
-  "Expected fist, sword or sword-combo",
+  ["fist", "sword", "sword-combo", "sword-run"].includes(weapon),
+  "Expected fist, sword, sword-combo or sword-run",
 );
 const output = `public/art/lab/${weapon}.png`;
 const rowCount = 2;
-const columnCount = 4;
+const columnCount = weapon === "sword-run" ? 3 : 4;
 
 // Long straight swords can project into the adjoining column. When given a
-// source sheet, separate its eight alpha-connected figures and repack them
+// source sheet, separate its alpha-connected figures and repack them
 // with transparent gaps before calculating the normal atlas rectangles.
 async function repack(source) {
   const { data, info } = await sharp(source)

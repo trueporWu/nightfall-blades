@@ -1,6 +1,7 @@
 import "./lab.css";
 import swordAtlas from "./sword-atlas.json";
 import swordComboAtlas from "./sword-combo-atlas.json";
+import swordRunAtlas from "./sword-run-atlas.json";
 import fistAtlas from "./fist-atlas.json";
 import { bladeSound, sound, scoreMode, unlock } from "../sound";
 import { art, backdrop, sprite } from "../render";
@@ -23,6 +24,7 @@ const W = 960;
 const H = 540;
 const GROUND = 444;
 const FRAME = 1000 / 60;
+const SWORD_RUN_FRAME_MS = 55;
 const GROUND_REPAIR_MS = 2000;
 const TARGET_RADIUS = 27;
 const SOURCE_HEIGHT = 119;
@@ -72,6 +74,7 @@ const groundContext = groundLayer.getContext("2d")!;
 
 let swordArt: HTMLImageElement;
 let swordComboArt: HTMLImageElement;
+let swordRunArt: HTMLImageElement;
 let fistArt: HTMLImageElement;
 const bladePoses: Record<string, number> = {
   idle: 0,
@@ -115,6 +118,14 @@ const fistPoses: Record<string, number> = {
 // height as the scale reference even when the fighter crouches or reaches.
 const swordPivots = [0.47, 0.56, 0.31, 0.5, 0.62, 0.33, 0.34, 0.53];
 const swordComboPivots = [0.61, 0.49, 0.61, 0.39, 0.61, 0.53, 0.41, 0.48];
+const swordRunPivots: readonly [number, number][] = [
+  [0.627, 0.995],
+  [0.714, 0.995],
+  [0.666, 0.995],
+  [0.634, 0.995],
+  [0.717, 0.995],
+  [0.684, 0.995],
+];
 const fistPivots = [0.47, 0.54, 0.51, 0.45, 0.45, 0.43, 0.47, 0.47];
 
 async function image(path: string) {
@@ -134,6 +145,9 @@ async function loadArt() {
     }),
     image("art/lab/sword-combo.png").then((img) => {
       swordComboArt = img;
+    }),
+    image("art/lab/sword-run.png").then((img) => {
+      swordRunArt = img;
     }),
     image("art/lab/fist.png").then((img) => {
       fistArt = img;
@@ -162,10 +176,31 @@ function customSprite(
       ? swordPivots
       : fistPivots;
   const id = comboPose ?? poses[pose] ?? 0;
-  const [sx, sy, sw, sh] = atlas[id];
   // The new grounded sequence uses the original sword idle pose as its scale
   // reference, so lowering the stance never stretches the character.
   const scale = SOURCE_HEIGHT / (combo ? swordAtlas[0][3] : atlas[0][3]);
+  drawAtlasFrame(sheet, atlas[id], [pivots[id], 1], scale, position, dir);
+}
+
+function swordRunSprite(frame: number, position: Point, dir: number) {
+  drawAtlasFrame(
+    swordRunArt,
+    swordRunAtlas[frame],
+    swordRunPivots[frame],
+    SOURCE_HEIGHT / swordAtlas[0][3],
+    position,
+    dir,
+  );
+}
+
+function drawAtlasFrame(
+  sheet: HTMLImageElement,
+  [sx, sy, sw, sh]: readonly number[],
+  [pivotX, pivotY]: readonly [number, number],
+  scale: number,
+  position: Point,
+  dir: number,
+) {
   c.save();
   c.translate(Math.round(position.x), Math.round(position.y));
   c.scale(dir, 1);
@@ -175,8 +210,8 @@ function customSprite(
     sy,
     sw,
     sh,
-    Math.round(-sw * scale * pivots[id]),
-    -Math.round(sh * scale),
+    Math.round(-sw * scale * pivotX),
+    -Math.round(sh * scale * pivotY),
     Math.round(sw * scale),
     Math.round(sh * scale),
   );
@@ -807,8 +842,11 @@ function advance(dt: number) {
     if (dir) {
       facing = dir;
       hero.x = clampX(hero.x + dir * local * 0.249);
+      const swordStart = weapon === "sword" && !running;
+      if (swordStart) walkTime = 0;
       walkTime += local;
-      if (walkTime % 280 < local) sound("step", hero.x);
+      const cadence = weapon === "sword" ? SWORD_RUN_FRAME_MS * 3 : 280;
+      if (swordStart || walkTime % cadence < local) sound("step", hero.x);
     }
     running = Boolean(dir);
   }
@@ -943,6 +981,10 @@ function render() {
     : running
       ? "run"
       : "idle";
+  const swordRunFrame =
+    weapon === "sword" && pose === "run"
+      ? Math.floor(walkTime / SWORD_RUN_FRAME_MS) % swordRunAtlas.length
+      : null;
   if (weapon === "blade") {
     const id = active
       ? sampleSwingPose(active.move, active.age)
@@ -950,7 +992,11 @@ function render() {
         ? [1, 3, 4, 3][Math.floor(walkTime / 83) % 4]
         : (bladePoses[pose] ?? 0);
     sprite(c, 0, id, actor.x, actor.y, SOURCE_HEIGHT, facing);
+  } else if (swordRunFrame !== null) {
+    swordRunSprite(swordRunFrame, actor, facing);
   } else customSprite(pose, actor, facing, weapon);
+  canvas.dataset.swordRunFrame =
+    swordRunFrame === null ? "" : String(swordRunFrame);
   drawOpponent();
   fx.draw(c, false);
   if (feedback.debris)

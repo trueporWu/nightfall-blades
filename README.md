@@ -32,7 +32,7 @@ npm run dev:lab
 
 在终端提供的地址后加 `/lab.html`，例如 `http://localhost:5173/lab.html`。使用 A/D 移动、F 连续轻击、G 重击；数字 1–4 或屏幕按钮可直接测试指定段，支持慢动作、逐帧和命中范围观察。独立静态构建使用 `npm run build:lab`，产物目录为 `output/attack-lab/`，运行 `npm run preview:lab` 后打开 `/lab.html`。
 
-通用招式数据位于 `src/lab/attack.ts`，与原版 `src/swing.ts` 和 `src/fx.ts` 共用逻辑。运行 `npm run test:lab` 检查三个流派的十二招与原刀框架一致，以及镜像、命中与挥空范围。独立生成的直剑与拳术角色图集位于 `public/art/lab/`，运行 `node tools/lab-atlas.mjs sword` 或 `node tools/lab-atlas.mjs fist` 可重新计算裁切坐标。详见[招式实验设计](docs/attack-lab.md)。
+通用招式数据位于 `src/lab/attack.ts`，与原版 `src/swing.ts` 和 `src/fx.ts` 共用逻辑。运行 `npm run test:lab` 检查三个流派的十二招与原刀框架一致，以及镜像、命中与挥空范围。独立生成的直剑与拳术角色图集位于 `public/art/lab/`。直剑持剑跑步使用 `sword-run.png` 的六帧交替步态。运行 `node tools/lab-atlas.mjs sword`、`node tools/lab-atlas.mjs sword-run` 或 `node tools/lab-atlas.mjs fist` 可重新计算裁切坐标。详见[招式实验设计](docs/attack-lab.md)。
 
 ## 双人合体 · 天雷地火
 
