@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { Swing } from "../src/swing.ts";
 import {
   moves,
+  sampleSwingPose,
   samplePose,
   sampleOffset,
   sampleTrajectory,
@@ -9,80 +11,125 @@ import {
 } from "../src/lab/attack.ts";
 
 const actor = { x: 430, y: 390 };
-const close = (actual, expected, description) =>
-  assert.ok(Math.abs(actual - expected) < 0.001, description);
-const move = (id) => {
-  const found = moves.find((m) => m.id === id);
-  assert.ok(found, id);
-  return found;
+const close = (actual, expected, message) =>
+  assert.ok(Math.abs(actual - expected) < 0.000001, message);
+const weapons = ["blade", "sword", "fist"];
+const bladeFrames = {
+  2: "slash",
+  5: "overhead",
+  10: "anticipation",
+  11: "uppercut",
+  12: "downslash",
 };
+const expectedBladeTrails = ["slash", "double", "heavy", "heavy"];
+assert.equal(moves.length, 12);
+assert.equal(new Set(moves.map((m) => m.id)).size, 12);
 
-assert.equal(moves.filter((m) => m.weapon === "sword").length, 4);
-assert.equal(moves.filter((m) => m.weapon === "fist").length, 4);
-assert.equal(new Set(moves.map((m) => m.id)).size, moves.length);
-
-for (const m of moves) {
-  assert.ok(m.duration > 0, m.id);
-  assert.equal(m.poses[0].at, 0);
-  assert.equal(m.offsets[0].at, 0);
-  assert.equal(m.offsets.at(-1).at, m.duration);
-
-  for (let i = 0; i < m.poses.length; i++) {
-    const key = m.poses[i];
-    assert.equal(samplePose(m, key.at), key.pose);
-    if (i > 0) {
-      assert.ok(m.poses[i - 1].at < key.at, `${m.id} pose order`);
-      assert.equal(samplePose(m, key.at - 0.01), m.poses[i - 1].pose);
-    }
-  }
-  assert.equal(samplePose(m, -1), m.poses[0].pose);
-  assert.equal(samplePose(m, m.duration + 1), m.poses.at(-1).pose);
-
-  for (let i = 0; i < m.offsets.length; i++) {
-    const key = m.offsets[i];
-    const exact = sampleOffset(m, key.at);
-    close(exact.x, key.x, `${m.id} offset x`);
-    close(exact.y, key.y, `${m.id} offset y`);
-    if (i === 0) continue;
-    const previous = m.offsets[i - 1];
-    assert.ok(key.at > previous.at, `${m.id} offset order`);
-    const mid = sampleOffset(m, (key.at + previous.at) / 2);
-    close(mid.x, (key.x + previous.x) / 2, `${m.id} offset x midpoint`);
-    close(mid.y, (key.y + previous.y) / 2, `${m.id} offset y midpoint`);
-  }
-  assert.deepEqual(sampleOffset(m, -1), {
-    x: m.offsets[0].x,
-    y: m.offsets[0].y,
-  });
-  assert.deepEqual(sampleOffset(m, m.duration + 1), {
-    x: m.offsets.at(-1).x,
-    y: m.offsets.at(-1).y,
-  });
-
-  let previousStrike = -1;
-  for (const s of m.strikes) {
-    assert.ok(
-      s.at > previousStrike && s.at < m.duration,
-      `${m.id} strike order`,
+for (const weapon of weapons) {
+  const profile = moves.filter((m) => m.weapon === weapon);
+  assert.equal(profile.length, 4);
+  assert.deepEqual(
+    profile.map((m) => m.index),
+    [0, 1, 2, 3],
+  );
+  for (const m of profile) {
+    const upstream = new Swing(m.index, 1, false);
+    close(m.wind, upstream.wind * 1000, `${m.id} original wind`);
+    close(m.recovery, upstream.recovery * 1000, `${m.id} original recovery`);
+    close(
+      m.duration,
+      (upstream.wind + upstream.recovery) * 1000,
+      `${m.id} original total duration`,
     );
-    previousStrike = s.at;
-    assert.ok(s.damage > 0 && s.hitRadius > 0 && s.hitstop > 0);
-    assert.ok(s.effect.duration > 0 && s.effect.width > 0);
-    const rightPath = trajectoryPoints(s, actor, 1);
-    const leftPath = trajectoryPoints(s, actor, -1);
-    assert.equal(leftPath.length, rightPath.length);
-    rightPath.forEach((p, i) => {
-      assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y), m.id);
-      close(p.x + leftPath[i].x, actor.x * 2, `${m.id} horizontal mirror`);
-      close(p.y, leftPath[i].y, `${m.id} vertical mirror`);
-      // Collision tests the shared geometry, including endpoints and the midpoint.
-      if (i % 8 === 0 || i === rightPath.length - 1) {
-        assert.ok(resolveHit(s, actor, 1, p, 0), `${m.id} contact right`);
-        assert.ok(
-          resolveHit(s, actor, -1, leftPath[i], 0),
-          `${m.id} contact left`,
-        );
-      }
+    close(
+      m.soundAt,
+      upstream.wind * upstream.cut.start * 1000,
+      `${m.id} original sound event`,
+    );
+    assert.equal(
+      m.strikes.length,
+      1,
+      `${m.id}: a single damage event per original cut`,
+    );
+    const s = m.strikes[0];
+    close(s.at, m.wind, `${m.id} hit follows original wind`);
+    close(s.hitstop, upstream.cut.stop * 1000, `${m.id} original hitstop`);
+    assert.equal(s.launch, m.index >= 2);
+    assert.deepEqual(
+      s.knockback,
+      m.index >= 2 ? { x: 920, y: 475 } : { x: 124, y: 0 },
+    );
+    assert.equal(s.impulse, [3, 4, 6, 8][m.index]);
+    assert.ok(s.damage > 0);
+    assert.equal(
+      m.comboNext,
+      m.index === 3 ? undefined : profile[(m.index + 1) % 3].id,
+    );
+    if (weapon === "blade") {
+      assert.equal(s.damage, m.index >= 2 ? 39 : 19);
+      assert.equal(s.effect.trail, expectedBladeTrails[m.index]);
+      assert.equal(s.effect.impact, m.index === 3 ? "crit" : "spark");
+      assert.equal(s.effect.color, 0);
+      assert.deepEqual(s.effect.offset, { x: 0, y: 0 });
+    }
+    if (weapon !== "fist") {
+      assert.equal(s.reach, upstream.reach);
+      assert.equal(s.backReach, 45);
+    }
+
+    // Compare every real-time millisecond of the new timeline to fresh, direct upstream samples.
+    // Include fractional phase thresholds and both out-of-range boundaries too.
+    const ages = [
+      ...Array.from({ length: m.duration + 1 }, (_, i) => i),
+      -1,
+      m.duration + 1,
+    ];
+    ages.push(
+      m.wind * 0.18,
+      m.wind * 0.82,
+      m.duration - m.recovery * 0.26,
+      m.duration - m.recovery * 0.8,
+      m.soundAt,
+    );
+    for (const age of ages) {
+      const elapsed = Math.max(0, Math.min(m.duration, age));
+      const expected = upstream.pose(
+        Math.max(0, (m.wind - elapsed) / 1000),
+        Math.max(0, (m.duration - elapsed) / 1000),
+      );
+      assert.equal(
+        sampleSwingPose(m, age),
+        expected,
+        `${m.id} same pose phase at ${age}`,
+      );
+      assert.equal(
+        samplePose(m, age),
+        m.poseMap[expected],
+        `${m.id} semantic atlas mapping`,
+      );
+      if (weapon === "blade")
+        assert.equal(samplePose(m, age), bladeFrames[expected]);
+      const offset = sampleOffset(m, age);
+      close(
+        offset.x,
+        upstream.offset(Math.max(0, Math.min(1, age / (upstream.wind * 1000)))),
+        `${m.id} original displacement at ${age}`,
+      );
+      close(offset.y, 0, `${m.id} ordinary ground attack`);
+    }
+    close(
+      sampleOffset(m, m.duration).x,
+      upstream.offset(1),
+      `${m.id} no synthetic movement during recovery`,
+    );
+
+    const right = trajectoryPoints(s, actor, 1),
+      left = trajectoryPoints(s, actor, -1);
+    assert.equal(right.length, left.length);
+    right.forEach((p, i) => {
+      assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+      close(p.x + left[i].x, actor.x * 2, `${m.id} trail mirror x`);
+      close(p.y, left[i].y, `${m.id} trail mirror y`);
     });
     assert.deepEqual(
       sampleTrajectory(s.trajectory, -1),
@@ -93,57 +140,47 @@ for (const m of moves) {
       sampleTrajectory(s.trajectory, 1),
     );
     for (const dir of [1, -1]) {
+      const target = (dx, lift = 0) => ({
+        x: actor.x + dx * dir,
+        y: actor.y - 60 - lift,
+      });
+      assert.ok(resolveHit(s, actor, dir, target(0), 27));
+      assert.ok(resolveHit(s, actor, dir, target(s.reach / 2), 27));
+      assert.ok(resolveHit(s, actor, dir, target(s.reach), 27));
       assert.equal(
-        resolveHit(
-          s,
-          actor,
-          dir,
-          { x: actor.x + 320 * dir, y: actor.y - 60 },
-          20,
-        ),
+        resolveHit(s, actor, dir, target(s.reach + 0.01), 27),
+        false,
+        "do not extend original reach by target radius",
+      );
+      assert.ok(resolveHit(s, actor, dir, target(-s.backReach), 27));
+      assert.equal(
+        resolveHit(s, actor, dir, target(-s.backReach - 0.01), 27),
         false,
       );
-      assert.equal(
-        resolveHit(
-          s,
-          actor,
-          dir,
-          { x: actor.x + 60 * dir, y: actor.y + 120 },
-          20,
-        ),
-        false,
-      );
+      assert.ok(resolveHit(s, actor, dir, target(30, 118), 27));
+      assert.equal(resolveHit(s, actor, dir, target(30, 118.01), 27), false);
     }
   }
 }
 
-for (const dir of [1, -1]) {
-  const jab = move("fist-jab").strikes[0];
-  const thrust = move("sword-thrust").strikes[0];
-  const closeTarget = { x: actor.x + dir * 70, y: actor.y - 65 };
-  const distantTarget = { x: actor.x + dir * 140, y: actor.y - 65 };
-  assert.ok(
-    resolveHit(jab, actor, dir, closeTarget, 12),
-    "fists connect nearby",
-  );
-  assert.equal(
-    resolveHit(jab, actor, dir, distantTarget, 12),
-    false,
-    "fists miss at sword range",
+for (let index = 0; index < 4; index++) {
+  const corresponding = weapons.map((weapon) =>
+    moves.find((m) => m.weapon === weapon && m.index === index),
   );
   assert.ok(
-    resolveHit(thrust, actor, dir, distantTarget, 12),
-    "swords have longer reach",
+    corresponding[0].strikes[0].reach > corresponding[2].strikes[0].reach,
   );
-
-  const spin = move("sword-spin");
-  assert.equal(spin.strikes.length, 2);
-  const spinTarget = { x: actor.x + dir * 123, y: actor.y - 62 };
-  assert.ok(spin.strikes[0].at < spin.strikes[1].at);
-  assert.ok(resolveHit(spin.strikes[0], actor, dir, spinTarget, 20));
-  assert.ok(resolveHit(spin.strikes[1], actor, dir, spinTarget, 20));
+  for (let age = 0; age <= corresponding[0].duration; age++) {
+    const phases = corresponding.map((m) => sampleSwingPose(m, age));
+    const offsets = corresponding.map((m) => sampleOffset(m, age));
+    assert.ok(phases.every((phase) => phase === phases[0]));
+    assert.ok(
+      offsets.every(
+        (offset) => offset.x === offsets[0].x && offset.y === offsets[0].y,
+      ),
+    );
+  }
 }
-
 console.log(
-  "Attack lab: 8 moves, mirrored paths, strike timing, reach and misses passed.",
+  "Attack lab: 12 moves, direct Ember Swing timing/phase/offset, one-hit cuts and mirrored reach passed.",
 );

@@ -1,14 +1,16 @@
 import "./lab.css";
-import atlas from "../atlas.json";
+import swordAtlas from "./sword-atlas.json";
 import fistAtlas from "./fist-atlas.json";
 import { bladeSound, sound, scoreMode, unlock } from "../sound";
+import { art, backdrop, sprite } from "../render";
+import { Effects } from "../fx";
+import { feedback } from "../feedback";
 import {
   moves,
   samplePose,
+  sampleSwingPose,
   sampleOffset,
   resolveHit,
-  drawTrajectory,
-  drawImpact,
   drawHitRange,
   type MoveDefinition,
   type Strike,
@@ -19,8 +21,12 @@ import {
 const W = 960;
 const H = 540;
 const GROUND = 444;
-const TARGET_RADIUS = 27;
 const FRAME = 1000 / 60;
+const TARGET_RADIUS = 27;
+const SOURCE_HEIGHT = 119;
+const START_X = 435;
+const TARGET_X = 525;
+const weaponColors = { blade: "#ff723a", sword: "#52efff", fist: "#ffd171" };
 
 function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -45,6 +51,7 @@ const progress = element<HTMLDivElement>("timeline-progress");
 const distance = element<HTMLDivElement>("distance");
 const pauseButton = element<HTMLButtonElement>("pause");
 const rangeButton = element<HTMLButtonElement>("range");
+const lightButton = element<HTMLButtonElement>("light-attack");
 const loading = element<HTMLDivElement>("loading");
 const weaponButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-weapon]"),
@@ -55,14 +62,11 @@ const speedButtons = Array.from(
 const directionButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("[data-direction]"),
 );
+const fx = new Effects();
 
-const sheets = ["cast", "motion", "reaction", "cuts"] as const;
-const originalArt = {} as Record<
-  (typeof sheets)[number] | "moon",
-  HTMLImageElement
->;
+let swordArt: HTMLImageElement;
 let fistArt: HTMLImageElement;
-const swordPoses: Record<string, number> = {
+const bladePoses: Record<string, number> = {
   idle: 0,
   run: 1,
   anticipation: 10,
@@ -73,7 +77,17 @@ const swordPoses: Record<string, number> = {
   downslash: 12,
   guard: 6,
   hurt: 7,
-  spin: 11,
+};
+const swordPoses: Record<string, number> = {
+  idle: 0,
+  run: 1,
+  slash: 2,
+  thrust: 2,
+  overhead: 3,
+  anticipation: 4,
+  uppercut: 5,
+  downslash: 6,
+  hurt: 7,
 };
 const fistPoses: Record<string, number> = {
   idle: 0,
@@ -86,9 +100,9 @@ const fistPoses: Record<string, number> = {
   palm: 6,
   hurt: 7,
 };
-const pivots = [
-  0.64, 0.62, 0.45, 0.64, 0.61, 0.57, 0.62, 0.6, 0.54, 0.52, 0.64, 0.49, 0.53,
-];
+// A pose is anchored to the midpoint of the supporting feet. Keep the idle
+// height as the scale reference even when the fighter crouches or reaches.
+const swordPivots = [0.47, 0.56, 0.31, 0.5, 0.62, 0.33, 0.34, 0.53];
 const fistPivots = [0.47, 0.54, 0.51, 0.45, 0.45, 0.43, 0.47, 0.47];
 
 async function image(path: string) {
@@ -100,8 +114,11 @@ async function image(path: string) {
 
 async function loadArt() {
   await Promise.all([
-    ...(["moon", ...sheets] as const).map(async (key) => {
-      originalArt[key] = await image(`art/${key}.png`);
+    ...["moon", "cast", "motion", "reaction", "cuts"].map(async (key) => {
+      art[key] = await image(`art/${key}.png`);
+    }),
+    image("art/lab/sword.png").then((img) => {
+      swordArt = img;
     }),
     image("art/lab/fist.png").then((img) => {
       fistArt = img;
@@ -109,24 +126,25 @@ async function loadArt() {
   ]);
 }
 
-function originalSprite(
-  type: number,
-  id: number,
+function customSprite(
+  pose: string,
   position: Point,
-  height: number,
   dir: number,
-  flash = false,
+  mode: "sword" | "fist",
 ) {
-  const [sx, sy, sw, sh] = atlas[type][id];
-  const scale = (height / atlas[type][0][3]) * (id === 5 ? 1.18 : 1);
-  const sheet =
-    id < 3 ? "cast" : id < 7 ? "motion" : id < 10 ? "reaction" : "cuts";
+  const sheet = mode === "sword" ? swordArt : fistArt;
+  const atlas = mode === "sword" ? swordAtlas : fistAtlas;
+  const poses = mode === "sword" ? swordPoses : fistPoses;
+  const pivots = mode === "sword" ? swordPivots : fistPivots;
+  const id = poses[pose] ?? 0;
+  const [sx, sy, sw, sh] = atlas[id];
+  const scale =
+    (SOURCE_HEIGHT / atlas[0][3]) * (mode === "sword" && id === 3 ? 1.18 : 1);
   c.save();
   c.translate(Math.round(position.x), Math.round(position.y));
   c.scale(dir, 1);
-  if (flash) c.filter = "brightness(1.9) saturate(0.65)";
   c.drawImage(
-    originalArt[sheet],
+    sheet,
     sx,
     sy,
     sw,
@@ -139,52 +157,15 @@ function originalSprite(
   c.restore();
 }
 
-function fistSprite(pose: string, position: Point, dir: number) {
-  const id = fistPoses[pose] ?? 0;
-  const [sx, sy, sw, sh] = fistAtlas[id];
-  const scale = 119 / fistAtlas[0][3];
-  c.save();
-  c.translate(Math.round(position.x), Math.round(position.y));
-  c.scale(dir, 1);
-  c.drawImage(
-    fistArt,
-    sx,
-    sy,
-    sw,
-    sh,
-    Math.round(-sw * scale * fistPivots[id]),
-    -Math.round(sh * scale),
-    Math.round(sw * scale),
-    Math.round(sh * scale),
-  );
-  c.restore();
-}
-
 interface ActiveMove {
   move: MoveDefinition;
   origin: Point;
   dir: number;
   age: number;
-  executed: Set<number>;
-  sounded: Set<number>;
+  executed: boolean;
+  sounded: boolean;
 }
-
-interface VisualStrike {
-  strike: Strike;
-  age: number;
-  actor: Point;
-  dir: number;
-  target?: Point;
-}
-
-interface Recoil {
-  from: number;
-  to: number;
-  height: number;
-  age: number;
-  duration: number;
-}
-
+type MoveRequest = "light" | "heavy" | MoveDefinition;
 interface FloatLabel {
   x: number;
   y: number;
@@ -192,25 +173,51 @@ interface FloatLabel {
   text: string;
   hit: boolean;
 }
+interface Light {
+  x: number;
+  y: number;
+  t: number;
+  radius: number;
+  color: string;
+}
+interface Fragment {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  t: number;
+  color: string;
+}
 
-const hero: Point = { x: 399, y: GROUND };
+const hero: Point = { x: START_X, y: GROUND };
 const target = {
-  x: 519,
+  x: TARGET_X,
   y: GROUND,
   hp: 100,
-  hurt: 0,
-  dead: 0,
-  lift: 0,
   dir: -1,
-  recoil: null as Recoil | null,
+  hurt: 0,
+  blink: 0,
+  recoil: 0,
+  lift: 0,
+  vx: 0,
+  vz: 0,
+  thrown: false,
+  bounce: false,
+  down: 0,
+  rising: 0,
+  dead: 0,
 };
-let weapon: Weapon = "sword";
+let weapon: Weapon = "blade";
 let facing = 1;
 let active: ActiveMove | null = null;
 let selected: MoveDefinition;
-let queued: MoveDefinition | null = null;
-let effects: VisualStrike[] = [];
+let queued: MoveRequest | null = null;
+let queueLife = 0;
+let chain = 0;
+let combo = 0;
 let labels: FloatLabel[] = [];
+let lights: Light[] = [];
+let fragments: Fragment[] = [];
 let running = false;
 let ready = false;
 let paused = false;
@@ -220,6 +227,11 @@ let freeze = 0;
 let totalDamage = 0;
 let hits = 0;
 let simulationTime = 0;
+let impulse = 0;
+let shake = 0;
+let shakeDir = 1;
+let impactZoom = 0;
+let walkTime = 0;
 const keys = new Set<string>();
 const pointers = new Map<number, number>();
 
@@ -244,27 +256,41 @@ function setStatus(text: string, result = "") {
 }
 
 function resetTarget() {
-  target.x = 519;
-  target.hp = 100;
-  target.dead = target.hurt = target.lift = 0;
-  target.recoil = null;
-  target.dir = -1;
+  Object.assign(target, {
+    x: TARGET_X,
+    hp: 100,
+    dir: -1,
+    hurt: 0,
+    blink: 0,
+    recoil: 0,
+    lift: 0,
+    vx: 0,
+    vz: 0,
+    thrown: false,
+    bounce: false,
+    down: 0,
+    rising: 0,
+    dead: 0,
+  });
 }
 
 function reset() {
-  hero.x = 399;
+  hero.x = START_X;
   hero.y = GROUND;
   facing = 1;
-  active = queued = null;
-  freeze = 0;
-  effects = [];
+  active = null;
+  queued = null;
+  chain = combo = queueLife = freeze = shake = impulse = impactZoom = 0;
+  fx.active.length = 0;
   labels = [];
+  lights = [];
+  fragments = [];
   totalDamage = hits = 0;
   running = false;
   keys.clear();
   pointers.clear();
   resetTarget();
-  setStatus("待命 · 靠近影卫，选择招式");
+  setStatus("待命 · F 连续轻击 · G 重击");
 }
 
 function timelineFor(move: MoveDefinition) {
@@ -275,7 +301,7 @@ function timelineFor(move: MoveDefinition) {
     const marker = document.createElement("span");
     marker.className = "strike-marker";
     marker.style.left = `${(strike.at / move.duration) * 100}%`;
-    marker.title = `命中判定 ${strike.at}ms`;
+    marker.title = `命中判定 ${Math.round(strike.at)}ms`;
     timelineTrack.append(marker);
   }
 }
@@ -284,8 +310,11 @@ function selectWeapon(next: Weapon) {
   if (next === weapon && selected) return;
   weapon = next;
   reset();
-  element<HTMLSpanElement>("hero-name").textContent =
-    next === "sword" ? "剑术 · 赤焰" : "拳术 · 武者";
+  element<HTMLSpanElement>("hero-name").textContent = {
+    blade: "刀法 · 赤焰",
+    sword: "直剑 · 剑士",
+    fist: "拳术 · 武者",
+  }[next];
   for (const button of weaponButtons)
     button.setAttribute("aria-pressed", String(button.dataset.weapon === next));
   selected = weaponMoves()[0];
@@ -302,87 +331,14 @@ function selectWeapon(next: Weapon) {
     key.textContent = String(index + 1);
     const label = document.createElement("span");
     label.className = "move-label";
-    label.textContent = move.label;
+    label.textContent = move.label.split(" · ").at(-1) ?? move.label;
     const detail = document.createElement("span");
     detail.className = "move-detail";
-    detail.textContent = `${move.strikes.map((s) => s.damage).join("＋")} 伤害 · ${move.duration}ms`;
+    detail.textContent = `${move.strikes[0].damage} 伤害 · ${Math.round(move.duration)}ms`;
     button.append(key, label, detail);
     button.addEventListener("click", () => requestMove(move));
     movePanel.append(button);
   });
-}
-
-function beginMove(move: MoveDefinition) {
-  selected = move;
-  active = {
-    move,
-    origin: { ...hero },
-    dir: facing,
-    age: 0,
-    executed: new Set(),
-    sounded: new Set(),
-  };
-  running = false;
-  timelineFor(move);
-  setStatus(`${move.label} · 起手`);
-}
-
-function requestMove(move: MoveDefinition) {
-  if (!ready || move.weapon !== weapon) return;
-  unlock();
-  if (active) {
-    queued = move;
-    return;
-  }
-  beginMove(move);
-}
-
-function contact(run: ActiveMove, strike: Strike) {
-  const actor = attackPosition(run, strike.at);
-  const center = targetCenter();
-  const effect: VisualStrike = { strike, age: 0, actor, dir: run.dir };
-  const isHit =
-    target.hp > 0 && resolveHit(strike, actor, run.dir, center, TARGET_RADIUS);
-  const index = weaponMoves().indexOf(run.move);
-  if (weapon === "sword") {
-    if (isHit) bladeSound("hit", 0, index, center.x, true);
-  } else if (isHit) sound("hurt", center.x);
-  if (isHit) {
-    effect.target = center;
-    const damage = Math.min(target.hp, strike.damage);
-    target.hp -= damage;
-    totalDamage += damage;
-    hits++;
-    target.hurt = 260;
-    target.dead = target.hp === 0 ? 1300 : 0;
-    target.dir = -run.dir;
-    target.recoil = {
-      from: target.x,
-      to: clampX(target.x + strike.knockback.x * run.dir),
-      height: Math.max(0, -strike.knockback.y),
-      age: 0,
-      duration: 310,
-    };
-    setStatus(`${run.move.label} · 命中 −${damage}`, "hit");
-    labels.push({
-      x: center.x,
-      y: center.y - 31,
-      age: 0,
-      text: `−${damage}`,
-      hit: true,
-    });
-    freeze = Math.max(freeze, strike.hitstop);
-  } else {
-    setStatus(`${run.move.label} · 挥空`, "miss");
-    labels.push({
-      x: actor.x + run.dir * 80,
-      y: actor.y - 127,
-      age: 0,
-      text: "挥空",
-      hit: false,
-    });
-  }
-  effects.push(effect);
 }
 
 function moveInput() {
@@ -393,49 +349,250 @@ function moveInput() {
   return Number(right) - Number(left);
 }
 
-function advance(dt: number) {
-  simulationTime += dt;
-  labels = labels.filter((label) => (label.age += dt) < 730);
-  if (freeze > 0) {
-    freeze = Math.max(0, freeze - dt);
+function beginMove(request: MoveRequest) {
+  const input = moveInput();
+  if (input) facing = input;
+  else if (target.hp && Math.abs(target.x - hero.x) < 300)
+    facing = target.x < hero.x ? -1 : 1;
+  const list = weaponMoves();
+  const move =
+    request === "light"
+      ? list[combo % 3]
+      : request === "heavy"
+        ? list[3]
+        : request;
+  // Match Battle.control: three light stages cycle, independent heavy resets combo.
+  combo = move.index < 3 ? move.index + 1 : 0;
+  chain = 880;
+  selected = move;
+  active = {
+    move,
+    origin: { ...hero },
+    dir: facing,
+    age: 0,
+    executed: false,
+    sounded: false,
+  };
+  running = false;
+  timelineFor(move);
+  setStatus(`${move.label} · 起手`);
+}
+
+function requestMove(request: MoveRequest) {
+  if (!ready || (typeof request !== "string" && request.weapon !== weapon))
+    return;
+  unlock();
+  if (active || freeze) {
+    queued = request;
+    queueLife = active
+      ? Math.max(200, active.move.duration - active.age + 60)
+      : 200;
     return;
   }
-  effects = effects.filter(
-    (effect) =>
-      (effect.age += dt) <=
-      Math.max(effect.strike.effect.duration, effect.target ? 250 : 0),
-  );
-  if (target.recoil) {
-    const r = target.recoil;
-    r.age = Math.min(r.duration, r.age + dt);
-    const p = r.age / r.duration;
-    target.x = r.from + (r.to - r.from) * (1 - (1 - p) ** 2);
-    target.lift = r.height * Math.sin(Math.PI * p);
-    if (p === 1) target.recoil = null;
+  beginMove(request);
+}
+
+function kick(value: number, dir: number) {
+  if (value >= shake) {
+    shake = value;
+    shakeDir = dir;
   }
+}
+
+function spray(
+  x: number,
+  y: number,
+  dir: number,
+  color: string,
+  count: number,
+) {
+  for (let i = 0; i < count; i++)
+    fragments.push({
+      x,
+      y,
+      vx: (Math.random() - 0.32) * dir * 480,
+      vy: -Math.random() * 295 - 34,
+      t: 0.24 + Math.random() * 0.35,
+      color: i % 4 ? color : "#fff3bd",
+    });
+  if (fragments.length > 240) fragments.splice(0, fragments.length - 240);
+}
+
+function contact(run: ActiveMove, strike: Strike) {
+  const actor = attackPosition(run, strike.at);
+  const effect = strike.effect;
+  // The production Effects adapter selects its original authored contact age.
+  fx.add(
+    effect.trail,
+    actor.x + effect.offset.x * run.dir,
+    actor.y + effect.offset.y,
+    run.dir,
+    effect.color,
+    undefined,
+    effect.options,
+  );
+  const center = targetCenter();
+  const isHit =
+    target.hp > 0 && resolveHit(strike, actor, run.dir, center, TARGET_RADIUS);
+  if (!isHit) {
+    setStatus(`${run.move.label} · 挥空`, "miss");
+    labels.push({
+      x: actor.x + run.dir * 80,
+      y: actor.y - 125,
+      age: 0,
+      text: "挥空",
+      hit: false,
+    });
+    return;
+  }
+
+  const damage = Math.min(target.hp, strike.damage);
+  chain = 1120;
+  target.hp -= damage;
+  totalDamage += damage;
+  hits++;
+  target.hurt = strike.launch ? 600 : 300;
+  target.blink = strike.launch ? 104 : 64;
+  target.recoil = run.dir * (strike.launch ? 1 : 0.62);
+  target.dir = -run.dir;
+  target.vx = strike.knockback.x * run.dir;
+  if (strike.launch) {
+    target.vz = strike.knockback.y;
+    target.thrown = true;
+    target.bounce = false;
+    target.down = target.rising = 0;
+  }
+  target.dead = target.hp === 0 ? 1300 : 0;
+  freeze = feedback.stop ? Math.max(freeze, strike.hitstop) : freeze;
+  impulse = run.dir * strike.impulse;
+  kick(strike.launch ? 4 : 1, run.dir);
+  if (strike.launch) impactZoom = 1;
+  const color = weaponColors[weapon];
+  fx.add(
+    effect.impact,
+    target.x + effect.impactOffset.x * run.dir,
+    target.y - target.lift + effect.impactOffset.y,
+    run.dir,
+    effect.color,
+    effect.impactAge,
+  );
+  lights.push({
+    x: target.x,
+    y: target.y - target.lift - 60,
+    t: 0.15,
+    radius: strike.launch ? 135 : 110,
+    color,
+  });
+  spray(
+    target.x,
+    target.y - target.lift - 50,
+    run.dir,
+    color,
+    strike.launch ? 20 : 8,
+  );
+  if (weapon === "fist")
+    sound(run.move.index === 3 ? "heavy" : "hurt", center.x);
+  else
+    bladeSound(
+      "hit",
+      weapon === "blade" ? 0 : 1,
+      run.move.index,
+      center.x,
+      true,
+    );
+  setStatus(`${run.move.label} · 命中 −${damage}`, "hit");
+  labels.push({
+    x: center.x,
+    y: center.y - 31,
+    age: 0,
+    text: `−${damage}`,
+    hit: true,
+  });
+}
+
+function advanceTarget(dt: number) {
+  const seconds = dt / 1000;
   target.hurt = Math.max(0, target.hurt - dt);
+  target.blink = Math.max(0, target.blink - dt);
+  target.down = Math.max(0, target.down - dt);
+  target.rising = Math.max(0, target.rising - dt);
+  if (!target.blink) target.recoil = 0;
+  if (target.lift || target.vz) {
+    const high = target.lift;
+    target.vz -= 1430 * seconds;
+    target.lift = Math.max(0, target.lift + target.vz * seconds);
+    if (!target.lift) target.vz = 0;
+    if (high && !target.lift && target.thrown) {
+      if (!target.bounce) {
+        fx.add("dust", target.x, target.y);
+        sound("land", target.x);
+        spray(target.x, target.y, 1, "#a1987f", 7);
+        kick(4, target.dir);
+        target.vz = 125;
+        target.bounce = true;
+        target.hurt = 380;
+      } else {
+        target.thrown = false;
+        target.down = 190;
+        target.rising = 320;
+        target.hurt = 300;
+      }
+    }
+  }
+  target.x = clampX(target.x + target.vx * seconds);
+  target.vx *= Math.exp(-9 * seconds);
   if (target.dead > 0) {
     target.dead -= dt;
     if (target.dead <= 0) resetTarget();
   }
+}
+
+function advance(dt: number) {
+  simulationTime += dt;
+  const seconds = dt / 1000;
+  fx.step(seconds);
+  // World FX and camera advance during character hit-stop, just like Battle.step.
+  labels = labels.filter((label) => (label.age += dt) < 730);
+  lights = lights.filter((light) => (light.t -= seconds) > 0);
+  fragments = fragments.filter((p) => {
+    p.x += p.vx * seconds;
+    p.y += p.vy * seconds;
+    p.vy += 785 * seconds;
+    return (p.t -= seconds) > 0;
+  });
+  impactZoom = Math.max(0, impactZoom - seconds * 6);
+  impulse *= Math.exp(-seconds * 24);
+  shake = Math.max(0, shake - seconds * 45);
+  const local = Math.max(0, dt - freeze);
+  freeze = Math.max(0, freeze - dt);
+  if (!local) return;
+  chain = Math.max(0, chain - local);
+  if (!chain) combo = 0;
+  queueLife = Math.max(0, queueLife - local);
+  if (!queueLife) queued = null;
+  advanceTarget(local);
   if (active) {
     const run = active;
-    const end = Math.min(run.move.duration, run.age + dt);
-    for (const [index, strike] of run.move.strikes.entries()) {
-      if (!run.sounded.has(index) && Math.max(0, strike.at - 60) <= end) {
-        run.sounded.add(index);
-        const actor = attackPosition(run, Math.max(0, strike.at - 60));
-        if (weapon === "sword")
-          bladeSound("swing", 0, weaponMoves().indexOf(run.move), actor.x);
-        else sound("dash", actor.x);
-      }
-      if (!run.executed.has(index) && strike.at <= end) {
-        run.executed.add(index);
-        contact(run, strike);
-        if (freeze) {
-          run.age = strike.at;
-          return;
-        }
+    const end = Math.min(run.move.duration, run.age + local);
+    if (!run.sounded && run.move.soundAt <= end) {
+      run.sounded = true;
+      const actor = attackPosition(run, run.move.soundAt);
+      if (weapon === "fist") sound("dash", actor.x);
+      else
+        bladeSound(
+          "swing",
+          weapon === "blade" ? 0 : 1,
+          run.move.index,
+          actor.x,
+        );
+    }
+    const strike = run.move.strikes[0];
+    if (!run.executed && strike.at <= end) {
+      run.executed = true;
+      contact(run, strike);
+      if (freeze) {
+        run.age = strike.at;
+        return;
       }
     }
     run.age = end;
@@ -445,6 +602,7 @@ function advance(dt: number) {
       if (queued) {
         const next = queued;
         queued = null;
+        queueLife = 0;
         beginMove(next);
       }
     }
@@ -452,36 +610,34 @@ function advance(dt: number) {
     const dir = moveInput();
     if (dir) {
       facing = dir;
-      hero.x = clampX(hero.x + dir * dt * 0.21);
+      hero.x = clampX(hero.x + dir * local * 0.249);
+      walkTime += local;
+      if (walkTime % 280 < local) sound("step", hero.x);
     }
     running = Boolean(dir);
   }
 }
 
-function shadow(position: Point, alpha = 1) {
+function shadow(position: Point, enemy = false) {
   c.save();
-  c.globalAlpha = alpha * 0.54;
-  c.fillStyle = "#0c0c10";
+  c.fillStyle = "#0c0c107e";
   c.beginPath();
   c.ellipse(Math.round(position.x), GROUND + 1, 27, 5.5, 0, 0, 2 * Math.PI);
   c.fill();
+  if (!enemy) {
+    c.strokeStyle = weaponColors[weapon] + "bc";
+    c.lineWidth = 1.6;
+    c.stroke();
+  }
   c.restore();
 }
 
-function drawScene() {
-  c.imageSmoothingEnabled = false;
-  c.drawImage(originalArt.moon, 0, 0, W, H);
-  c.fillStyle = "#06122917";
-  c.fillRect(0, 0, W, H);
-  const time = simulationTime / 1000;
-  for (let i = 0; i < 20; i++) {
-    const x = 480 + 455 * Math.sin(i * 78 + time * 0.036);
-    const y = 296 + 64 * Math.cos(i * 817 + time * 0.31);
-    c.globalAlpha = 0.33 + 0.29 * Math.sin(time * 2.2 + i);
-    c.fillStyle = "#e5f5a0";
-    c.fillRect(x | 0, y | 0, 2, 2);
-  }
-  c.globalAlpha = 1;
+function glow(x: number, y: number, radius: number, color: string) {
+  const gradient = c.createRadialGradient(x, y, 0, x, y, radius);
+  gradient.addColorStop(0, color + "bd");
+  gradient.addColorStop(1, color + "00");
+  c.fillStyle = gradient;
+  c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
 }
 
 function drawTargetRange() {
@@ -495,57 +651,135 @@ function drawTargetRange() {
   c.restore();
 }
 
-function render() {
-  drawScene();
-  const actor = active ? attackPosition(active, active.age) : hero;
-  const enemy = { x: target.x, y: target.y - target.lift };
-  shadow(actor);
-  shadow(enemy, target.lift ? 0.6 : 1);
-  if (weapon === "sword") {
-    const pose = active
-      ? samplePose(active.move, active.age)
-      : running
-        ? "run"
-        : "idle";
-    const id =
-      running && !active
-        ? [1, 3, 4, 3][Math.floor(simulationTime / 83) % 4]
-        : (swordPoses[pose] ?? 0);
-    originalSprite(0, id, actor, 119, facing);
-  } else {
-    const pose = active
-      ? samplePose(active.move, active.age)
-      : running
-        ? "run"
-        : "idle";
-    fistSprite(pose, actor, facing);
+function drawOpponent() {
+  const y = target.y - target.lift;
+  const height = 105;
+  const id =
+    target.recoil && freeze
+      ? 7
+      : target.thrown && (target.lift || target.vz)
+        ? 8
+        : target.hp === 0 || target.down
+          ? 9
+          : target.hurt
+            ? target.hurt < 90
+              ? 6
+              : 7
+            : 0;
+  c.save();
+  if (target.recoil && freeze) {
+    c.translate(target.x + target.recoil * 6, y);
+    c.rotate(target.recoil * 0.23);
+    c.scale(
+      1 + 0.08 * Math.abs(target.recoil),
+      1 - 0.09 * Math.abs(target.recoil),
+    );
+    c.translate(-target.x, -y);
   }
-  const enemyPose =
-    target.lift > 2 ? 8 : target.hp === 0 ? 9 : target.hurt > 0 ? 7 : 0;
-  originalSprite(2, enemyPose, enemy, 119, target.dir, target.hurt > 205);
+  if (target.blink)
+    c.filter = target.recoil
+      ? "brightness(2.35) saturate(.45)"
+      : "brightness(5) saturate(0)";
+  if (id === 8) {
+    const pivot = height * 0.42;
+    c.translate(target.x, y - pivot);
+    c.rotate(
+      target.dir *
+        (target.bounce
+          ? -1.38
+          : -Math.min(1.38, Math.max(0, (440 - target.vz) * 0.0018))),
+    );
+    c.translate(-target.x, -y + pivot);
+  }
+  if (target.rising && !target.down && target.hp)
+    sprite(
+      c,
+      2,
+      6,
+      target.x,
+      y,
+      height * (1 - (target.rising / 1000) * 1.7),
+      target.dir,
+    );
+  else sprite(c, 2, id, target.x, y, height, target.dir);
+  c.restore();
+}
+
+function render() {
+  c.save();
+  if (feedback.camera && impactZoom) {
+    const zoom = 1 + impactZoom ** 2 * 0.036;
+    c.translate(480, 285);
+    c.scale(zoom, zoom);
+    c.translate(-480, -285);
+  }
+  if (feedback.camera) {
+    c.translate(Math.round(impulse), Math.round(Math.abs(impulse) * 0.32));
+    if (shake)
+      c.translate(
+        Math.round(Math.cos((simulationTime / 1000) * 104) * shake * shakeDir),
+        Math.round(Math.sin((simulationTime / 1000) * 79) * shake * 0.48),
+      );
+  }
+  backdrop(c, simulationTime / 1000, false);
+  c.imageSmoothingEnabled = false;
+  const actor = active ? attackPosition(active, active.age) : hero;
+  if (feedback.light) {
+    c.save();
+    c.globalCompositeOperation = "screen";
+    for (const light of lights) {
+      c.globalAlpha = (0.68 * light.t) / 0.15;
+      glow(light.x, light.y, light.radius, light.color);
+      c.save();
+      c.translate(light.x, 445);
+      c.scale(1, 0.23);
+      glow(0, 0, light.radius * 0.91, light.color);
+      c.restore();
+    }
+    c.restore();
+  }
+  shadow(actor);
+  shadow(target, true);
+  fx.draw(c, true);
+  const pose = active
+    ? samplePose(active.move, active.age)
+    : running
+      ? "run"
+      : "idle";
+  if (weapon === "blade") {
+    const id = active
+      ? sampleSwingPose(active.move, active.age)
+      : running
+        ? [1, 3, 4, 3][Math.floor(walkTime / 83) % 4]
+        : (bladePoses[pose] ?? 0);
+    sprite(c, 0, id, actor.x, actor.y, SOURCE_HEIGHT, facing);
+  } else customSprite(pose, actor, facing, weapon);
+  drawOpponent();
+  fx.draw(c, false);
+  if (feedback.debris)
+    for (const p of fragments) {
+      c.globalAlpha = Math.min(1, p.t * 3);
+      c.fillStyle = p.color;
+      c.fillRect(Math.round(p.x), Math.round(p.y), 2, 2);
+    }
+  c.globalAlpha = 1;
   if (showRange && selected) {
     const run = active ?? {
       move: selected,
       age: 0,
       origin: hero,
       dir: facing,
-      executed: new Set<number>(),
-      sounded: new Set<number>(),
+      executed: false,
+      sounded: false,
     };
     for (const strike of run.move.strikes)
       drawHitRange(c, strike, attackPosition(run, strike.at), run.dir);
     drawTargetRange();
   }
-  for (const effect of effects) {
-    if (effect.age <= effect.strike.effect.duration)
-      drawTrajectory(c, effect.strike, effect.age, effect.actor, effect.dir);
-    if (effect.target && effect.age <= 250)
-      drawImpact(c, effect.strike, effect.age, effect.target, effect.dir);
-  }
   for (const label of labels) {
     c.save();
     c.globalAlpha = Math.min(1, (730 - label.age) / 180);
-    const y = label.y - label.age * 0.052;
+    const y = label.y - label.age * 0.051;
     c.font = label.hit ? "bold 28px sans-serif" : "bold 17px sans-serif";
     c.textAlign = "center";
     c.lineWidth = 4;
@@ -555,6 +789,7 @@ function render() {
     c.fillText(label.text, label.x, y);
     c.restore();
   }
+  c.restore();
   updateHud(actor.x);
 }
 
@@ -568,9 +803,10 @@ function updateHud(actorX: number) {
     ? active.move.label
     : (selected?.label ?? "待命");
   moveTime.textContent = active
-    ? `${Math.round(active.age)} / ${active.move.duration}ms${freeze ? " · 命中停顿" : ""}`
-    : `${selected?.duration ?? 0}ms · 待命`;
+    ? `${Math.round(active.age)} / ${Math.round(active.move.duration)}ms${freeze ? " · 命中停顿" : ""}`
+    : `${Math.round(selected?.duration ?? 0)}ms · 待命`;
   progress.style.width = `${active ? (active.age / active.move.duration) * 100 : 0}%`;
+  lightButton.querySelector("span")!.textContent = `轻${(combo % 3) + 1}`;
   movePanel
     .querySelectorAll<HTMLButtonElement>(".move-card")
     .forEach((button) => {
@@ -589,6 +825,7 @@ function updateHud(actorX: number) {
   canvas.dataset.hitCount = String(hits);
   canvas.dataset.targetHp = String(target.hp);
   canvas.dataset.paused = String(paused);
+  canvas.dataset.combo = String(combo);
 }
 
 function setPaused(next: boolean) {
@@ -607,6 +844,10 @@ for (const button of speedButtons)
     for (const candidate of speedButtons)
       candidate.setAttribute("aria-pressed", String(candidate === button));
   });
+lightButton.addEventListener("click", () => requestMove("light"));
+element<HTMLButtonElement>("heavy-attack").addEventListener("click", () =>
+  requestMove("heavy"),
+);
 pauseButton.addEventListener("click", () => setPaused(!paused));
 element<HTMLButtonElement>("step").addEventListener("click", () => {
   if (!ready) return;
@@ -637,6 +878,9 @@ window.addEventListener("keydown", (event) => {
   if (["KeyA", "KeyD", "ArrowLeft", "ArrowRight"].includes(event.code)) {
     event.preventDefault();
     keys.add(event.code);
+  } else if (event.code === "KeyF" || event.code === "KeyG") {
+    event.preventDefault();
+    if (!event.repeat) requestMove(event.code === "KeyF" ? "light" : "heavy");
   } else if (
     [
       "Digit1",
@@ -683,7 +927,8 @@ function frame(now: number) {
 
 loadArt()
   .then(() => {
-    selectWeapon("sword");
+    selectWeapon("blade");
+    document.title = "斩夜行 · 招式演武场";
     ready = true;
     loading.hidden = true;
     scoreMode("combat");

@@ -214,6 +214,12 @@ export const palettes = [
   ["#210c46", "#6b1aaf", "#ac36f2", "#df73ff", "#ffdfff", "#fff"],
 ];
 export type Effect = keyof typeof modules;
+/** Optional geometry overrides for weapon variants of the same PixelFX module. */
+export type EffectOptions = {
+  reach?: number;
+  radius?: number;
+  palette?: string[];
+};
 type Instance = {
   fx: ReturnType<typeof createFx>;
   key: Effect;
@@ -354,6 +360,7 @@ export class Effects {
     dir = 1,
     color = -1,
     age = contact[key] ?? 0,
+    options?: EffectOptions,
   ) {
     if (this.active.length >= 32) this.active.shift();
     const fx = createFx(modules[key], {
@@ -378,6 +385,7 @@ export class Effects {
       flip: dir < 0,
       seed: Math.floor(Math.random() * 1000),
       ...(color >= 0 ? { palette: palettes[color] } : {}),
+      ...options,
     });
     if (age) fx.update(age);
     const life =

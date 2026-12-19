@@ -94,6 +94,13 @@ h1 {
   font-weight: 700;
   letter-spacing: 0.09em;
 }
+.weapon-switch button small {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0;
+  font-weight: 500;
+  opacity: 0.72;
+}
 .arena {
   border: 1px solid #a88b53a0;
   position: relative;
@@ -196,6 +203,30 @@ h1 {
   background: #6d4e2abf;
   border-color: #f5dba5;
 }
+.combat-actions {
+  display: flex;
+  gap: 7px;
+  pointer-events: auto;
+}
+.combat-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 78px;
+  height: 40px;
+  padding: 0 9px;
+  background: #111a29cb;
+  border-color: #a39a75;
+  color: #f0d6ac;
+  font-size: 14px;
+  touch-action: manipulation;
+  user-select: none;
+}
+.combat-actions button kbd {
+  font-size: 12px;
+  color: #f5dba5;
+}
 .stage-distance {
   padding: 5px 8px;
   border: 1px solid #797b80;
@@ -256,7 +287,7 @@ h1 {
 }
 .move-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 .move-card {
@@ -265,7 +296,7 @@ h1 {
   padding: 11px 14px;
   position: relative;
   display: grid;
-  grid-template-columns: min-content 1fr;
+  grid-template-columns: min-content minmax(0, 1fr);
   gap: 4px 10px;
   align-items: center;
 }
@@ -339,7 +370,7 @@ h1 {
     padding-bottom: 10px;
   }
   .weapon-switch button {
-    min-width: 68px;
+    min-width: 52px;
     font-size: 14px;
     padding: 7px 10px;
   }
@@ -359,6 +390,15 @@ h1 {
   }
   .arena-bottom {
     padding: 6px;
+  }
+  .combat-actions {
+    gap: 4px;
+  }
+  .combat-actions button {
+    min-width: 60px;
+    height: 34px;
+    padding: 0 5px;
+    font-size: 11px;
   }
   .move-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -381,6 +421,14 @@ h1 {
   }
 }
 @media (max-width: 420px) {
+  .lab-header {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .weapon-switch button {
+    flex: 1;
+  }
   .target-stats {
     gap: 4px;
   }

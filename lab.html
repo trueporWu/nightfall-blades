@@ -17,8 +17,11 @@
           <h1>招式演武场</h1>
         </div>
         <div class="weapon-switch" role="group" aria-label="切换武器">
-          <button type="button" data-weapon="sword" aria-pressed="true">
-            剑术
+          <button type="button" data-weapon="blade" aria-pressed="true">
+            刀法 <small>原版基准</small>
+          </button>
+          <button type="button" data-weapon="sword" aria-pressed="false">
+            直剑
           </button>
           <button type="button" data-weapon="fist" aria-pressed="false">
             拳术
@@ -34,7 +37,7 @@
         ></canvas>
         <div class="arena-hud">
           <div class="fighter-hud">
-            <span class="fighter-title" id="hero-name">剑术 · 赤焰</span>
+            <span class="fighter-title" id="hero-name">刀法 · 赤焰</span>
             <div class="battle-status" id="battle-status" role="status">
               素材载入中
             </div>
@@ -68,6 +71,14 @@
             </button>
             <button type="button" data-direction="1" aria-label="向右移动">
               <span aria-hidden="true">→</span><kbd>D</kbd>
+            </button>
+          </div>
+          <div class="combat-actions" role="group" aria-label="连击与重击">
+            <button type="button" id="light-attack" aria-label="轻击连招">
+              <kbd>F</kbd><span>轻击</span>
+            </button>
+            <button type="button" id="heavy-attack" aria-label="独立重击">
+              <kbd>G</kbd><span>重击</span>
             </button>
           </div>
           <div class="stage-distance" id="distance">距离 0px</div>

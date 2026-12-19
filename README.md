@@ -19,18 +19,18 @@
 
 《斩夜行》是一款横版像素动作游戏。一个人可以打完整章，朋友来了就分他半把键盘。也可以接两只手柄，或者一人用键盘、一人用手柄。
 
-## 剑与拳 · 招式实验场（fork）
+## 刀、剑与拳 · 招式实验场（fork）
 
-本 fork 新增独立实验场，研究统一攻击轨迹、姿势时间轴和像素特效。剑术包含横斩、突刺、上挑、旋斩，拳术包含直拳、摆拳、升龙拳、双掌推击。移动至目标附近，切换武器并释放招式，可以观察实际命中、敌人受击和攻击范围。
+本 fork 以原版赤焰刀法为基准，直接复用 `Swing` 的三段轻击及独立重击、前冲曲线、命中停顿与 `Effects` 的 PixelFX 特效。实验场同时提供原版刀、直剑和徒手三种流派，使用同样的招式框架对比不同角色姿势和武器反馈。
 
 ```sh
 npm ci
 npm run dev:lab
 ```
 
-在终端提供的地址后加 `/lab.html`，例如 `http://localhost:5173/lab.html`。实验场支持键盘、屏幕按钮、慢动作和逐帧观察。独立静态构建使用 `npm run build:lab`，产物目录为 `output/attack-lab/`，运行 `npm run preview:lab` 后打开 `/lab.html`。
+在终端提供的地址后加 `/lab.html`，例如 `http://localhost:5173/lab.html`。使用 A/D 移动、F 连续轻击、G 重击；数字 1–4 或屏幕按钮可直接测试指定段，支持慢动作、逐帧和命中范围观察。独立静态构建使用 `npm run build:lab`，产物目录为 `output/attack-lab/`，运行 `npm run preview:lab` 后打开 `/lab.html`。
 
-通用招式数据与轨迹算法位于 `src/lab/attack.ts`，游戏循环与实验界面位于 `src/lab/`。运行 `npm run test:lab` 验证八个招式的时间轴、镜像、命中与挥空几何。拳术角色是本次独立生成的实验素材，原始图集位于 `public/art/lab/fist.png`，生成裁切坐标可运行 `node tools/lab-atlas.mjs`。详见[招式实验设计](docs/attack-lab.md)。
+通用招式数据位于 `src/lab/attack.ts`，与原版 `src/swing.ts` 和 `src/fx.ts` 共用逻辑。运行 `npm run test:lab` 检查三个流派的十二招与原刀框架一致，以及镜像、命中与挥空范围。独立生成的直剑与拳术角色图集位于 `public/art/lab/`，运行 `node tools/lab-atlas.mjs sword` 或 `node tools/lab-atlas.mjs fist` 可重新计算裁切坐标。详见[招式实验设计](docs/attack-lab.md)。
 
 ## 双人合体 · 天雷地火
 

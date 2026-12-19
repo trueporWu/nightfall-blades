@@ -8,7 +8,7 @@
     "dev:lab": "vite",
     "build:lab": "tsc --noEmit && vite build --config vite.lab.config.mjs",
     "preview:lab": "vite preview --config vite.lab.config.mjs",
-    "test:lab": "node --experimental-strip-types tools/lab-attack-test.mjs",
+    "test:lab": "node --experimental-transform-types tools/lab-attack-test.mjs",
     "build": "tsc --noEmit && vite build --base=./ && node tools/offline.mjs",
     "preview": "vite preview",
     "audit:release": "node tools/audit-release.mjs && node tools/release-test.mjs",

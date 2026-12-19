@@ -1,13 +1,14 @@
-import { clearFrame, composite, createFrame, hex, painterFor } from "pixelfx";
+import { Swing } from "../swing.ts";
+import type { Effect } from "../fx";
 
-export type Weapon = "sword" | "fist";
+export type Weapon = "blade" | "sword" | "fist";
 export type Pose = string;
 export type Point = { x: number; y: number };
-type Direction = number;
-type PoseKey = { at: number; pose: Pose };
-type OffsetKey = Point & { at: number };
+export type MoveIndex = 0 | 1 | 2 | 3;
+type SwingPose = 2 | 5 | 10 | 11 | 12;
+type PoseMap = Readonly<Record<SwingPose, Pose>>;
 
-/** Local coordinates use the fighter's feet as their origin. Angles use screen-space radians. */
+/** Local coordinates use the fighter's feet as origin. Angles use screen-space radians. */
 export type Trajectory =
   | { kind: "line"; from: Point; to: Point }
   | {
@@ -21,41 +22,74 @@ export type Trajectory =
     }
   | { kind: "curve"; from: Point; control: Point; to: Point };
 
+export type StrikeEffect = {
+  trail: Effect;
+  impact: Effect;
+  color: number;
+  offset: Point;
+  impactOffset: Point;
+  impactAge: number;
+  options?: { reach?: number; radius?: number; palette?: string[] };
+};
+
 export type Strike = {
   at: number;
   damage: number;
+  /** The original battle's local horizontal and upward velocities, in px/s. */
   knockback: Point;
+  launch: boolean;
   hitstop: number;
+  impulse: number;
+  reach: number;
+  backReach: number;
   trajectory: Trajectory;
-  hitRadius: number;
-  effect: {
-    duration: number;
-    palette: readonly string[];
-    width: number;
-    style: "blade" | "force";
-  };
+  effect: StrikeEffect;
 };
 
 export type MoveDefinition = {
   id: string;
   weapon: Weapon;
+  index: MoveIndex;
   label: string;
+  wind: number;
+  recovery: number;
   duration: number;
-  poses: readonly PoseKey[];
-  offsets: readonly OffsetKey[];
-  strikes: readonly Strike[];
+  soundAt: number;
+  swing: Swing;
+  poseMap: PoseMap;
+  strikes: readonly [Strike];
   comboNext?: string;
 };
 
+type Variant = {
+  label: string;
+  poses: PoseMap;
+  damage: number;
+  reach?: number;
+  backReach?: number;
+  trajectory: Trajectory;
+  effect: StrikeEffect;
+};
+
 const point = (x: number, y: number): Point => ({ x, y });
-const pose = (at: number, name: Pose): PoseKey => ({ at, pose: name });
-const offset = (at: number, x: number, y = 0): OffsetKey => ({ at, x, y });
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 const clamp = (n: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, n));
-const smooth = (n: number) => n * n * (3 - 2 * n);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const swordPalette = ["#183d68", "#347bba", "#86dbfa", "#effcff"];
-const fistPalette = ["#814c32", "#d28743", "#f8cd81", "#fff4c7"];
+const indices = [0, 1, 2, 3] as const;
+const bladePoses: PoseMap = {
+  2: "slash",
+  5: "overhead",
+  10: "anticipation",
+  11: "uppercut",
+  12: "downslash",
+};
+const fistPoses: PoseMap = {
+  2: "straight",
+  5: "anticipation",
+  10: "anticipation",
+  11: "uppercut",
+  12: "hook",
+};
 
 function arc(
   cx: number,
@@ -97,281 +131,213 @@ function curve(
   };
 }
 
-function strike(
-  weapon: Weapon,
-  at: number,
-  trajectory: Trajectory,
-  damage: number,
-  hitRadius: number,
-  push: Point,
-  hitstop: number,
-  width: number,
-  duration: number,
-): Strike {
+function steelEffect(
+  trail: Effect,
+  color: number,
+  heavy = false,
+  options?: StrikeEffect["options"],
+): StrikeEffect {
   return {
-    at,
-    trajectory,
-    damage,
-    hitRadius,
-    knockback: push,
-    hitstop,
-    effect: {
-      width,
-      duration,
-      style: weapon === "sword" ? "blade" : "force",
-      palette: weapon === "sword" ? swordPalette : fistPalette,
-    },
+    trail,
+    impact: heavy ? "crit" : "spark",
+    color,
+    offset: point(0, 0),
+    impactOffset: point(0, 0),
+    impactAge: heavy ? 0.079 : 0,
+    options,
   };
 }
 
-/** A new move is a data entry; both weapons share pose timing, displacement, geometry and effects. */
-export const moves: readonly MoveDefinition[] = [
+const fistPalette = ["#814c32", "#d28743", "#f8cd81", "#fff4c7"];
+function fistEffect(
+  trail: Effect,
+  offset: Point,
+  size?: Pick<NonNullable<StrikeEffect["options"]>, "reach" | "radius">,
+): StrikeEffect {
+  return {
+    trail,
+    impact: "blunt",
+    color: -1,
+    offset,
+    impactOffset: point(0, -16),
+    impactAge: 0,
+    options: { ...size, palette: fistPalette },
+  };
+}
+
+// These profiles supply only weapon-dependent data. The ordinary blade is the original Ember reference:
+// first light slash, return double slash, third light heavy cleave, then independent heavy cleave.
+const profiles: Record<Weapon, readonly [Variant, Variant, Variant, Variant]> =
   {
-    id: "sword-slash",
-    weapon: "sword",
-    label: "横斩",
-    duration: 320,
-    poses: [
-      pose(0, "anticipation"),
-      pose(115, "slash"),
-      pose(224, "downslash"),
-      pose(288, "idle"),
+    blade: [
+      {
+        label: "轻击一 · 横刀斩",
+        poses: bladePoses,
+        damage: 19,
+        trajectory: arc(19, -64, 119, 70, -105, 81, 7),
+        effect: steelEffect("slash", 0),
+      },
+      {
+        label: "轻击二 · 回刀斩",
+        poses: bladePoses,
+        damage: 19,
+        trajectory: arc(16, -61, 124, 74, 95, -103, -5),
+        effect: steelEffect("double", 0),
+      },
+      {
+        label: "轻击三 · 终结斩",
+        poses: bladePoses,
+        damage: 39,
+        trajectory: arc(28, -62, 134, 82, -119, 82),
+        effect: steelEffect("heavy", 0),
+      },
+      {
+        label: "重击 · 重劈",
+        poses: bladePoses,
+        damage: 39,
+        trajectory: arc(28, -62, 134, 82, -119, 82),
+        effect: steelEffect("heavy", 0, true),
+      },
     ],
-    offsets: [offset(0, 0), offset(65, -7), offset(115, 25), offset(320, 30)],
+    sword: [
+      {
+        label: "轻击一 · 平剑斩",
+        poses: bladePoses,
+        damage: 19,
+        trajectory: arc(22, -64, 116, 61, -102, 80, 3),
+        effect: steelEffect("slash", 1, false, { radius: 46 }),
+      },
+      {
+        label: "轻击二 · 回剑斩",
+        poses: bladePoses,
+        damage: 19,
+        trajectory: arc(17, -62, 123, 67, 92, -105, -4),
+        effect: steelEffect("double", 1),
+      },
+      {
+        label: "轻击三 · 终结斩",
+        poses: bladePoses,
+        damage: 37,
+        trajectory: arc(30, -65, 132, 75, -113, 84),
+        effect: steelEffect("heavy", 1),
+      },
+      {
+        label: "重击 · 重剑劈",
+        poses: bladePoses,
+        damage: 39,
+        trajectory: arc(30, -62, 132, 81, -115, 84),
+        effect: steelEffect("heavy", 1, true),
+      },
+    ],
+    fist: [
+      {
+        label: "轻击一 · 直拳",
+        poses: fistPoses,
+        damage: 16,
+        reach: 76,
+        backReach: 12,
+        trajectory: line(19, -67, 76, -62),
+        effect: fistEffect("stab", point(0, -20), { reach: 25 }),
+      },
+      {
+        label: "轻击二 · 摆拳",
+        poses: { ...fistPoses, 2: "hook", 11: "straight", 12: "anticipation" },
+        damage: 17,
+        reach: 82,
+        backReach: 12,
+        trajectory: curve(-8, -82, 104, -94, 76, -50),
+        effect: fistEffect("slash", point(21, -8), { radius: 24 }),
+      },
+      {
+        label: "轻击三 · 升龙拳",
+        poses: { ...fistPoses, 5: "uppercut", 12: "uppercut" },
+        damage: 27,
+        reach: 92,
+        backReach: 12,
+        trajectory: curve(32, -24, 96, -70, 47, -145),
+        effect: fistEffect("lift", point(0, 0)),
+      },
+      {
+        label: "重击 · 双掌重击",
+        poses: { ...fistPoses, 12: "palm" },
+        damage: 32,
+        reach: 108,
+        backReach: 12,
+        trajectory: line(34, -66, 108, -62),
+        effect: fistEffect("stab", point(12, -23), { reach: 33 }),
+      },
+    ],
+  };
+
+function moveId(weapon: Weapon, index: MoveIndex): string {
+  return index === 3 ? `${weapon}-heavy` : `${weapon}-light-${index + 1}`;
+}
+
+// The source of truth for *all* weapons is the upstream Swing implementation. No copied timing table.
+const emberSwings = indices.map((index) => new Swing(index, 1, false));
+function createMove(
+  weapon: Weapon,
+  index: MoveIndex,
+  data: Variant,
+): MoveDefinition {
+  const swing = emberSwings[index];
+  const wind = Math.round(swing.wind * 1000);
+  const recovery = Math.round(swing.recovery * 1000);
+  const launch = index >= 2;
+  return {
+    id: moveId(weapon, index),
+    weapon,
+    index,
+    label: data.label,
+    wind,
+    recovery,
+    duration: wind + recovery,
+    soundAt: wind * swing.cut.start,
+    swing,
+    poseMap: data.poses,
     strikes: [
-      strike(
-        "sword",
-        115,
-        arc(19, -64, 105, 69, -105, 81, 7),
-        28,
-        12,
-        point(30, 0),
-        55,
-        29,
-        330,
-      ),
+      {
+        at: wind,
+        damage: data.damage,
+        knockback: point(launch ? 920 : 124, launch ? 475 : 0),
+        launch,
+        hitstop: Math.round(swing.cut.stop * 1000),
+        impulse: [3, 4, 6, 8][index],
+        reach: data.reach ?? swing.reach,
+        backReach: data.backReach ?? 45,
+        trajectory: data.trajectory,
+        effect: data.effect,
+      },
     ],
-    comboNext: "sword-thrust",
-  },
-  {
-    id: "sword-thrust",
-    weapon: "sword",
-    label: "突刺",
-    duration: 380,
-    poses: [pose(0, "anticipation"), pose(140, "thrust"), pose(290, "idle")],
-    offsets: [offset(0, 0), offset(80, -4), offset(140, 46), offset(380, 49)],
-    strikes: [
-      strike(
-        "sword",
-        140,
-        line(22, -74, 147, -66),
-        34,
-        7,
-        point(48, 0),
-        68,
-        17,
-        250,
-      ),
-    ],
-    comboNext: "sword-uppercut",
-  },
-  {
-    id: "sword-uppercut",
-    weapon: "sword",
-    label: "上挑",
-    duration: 420,
-    poses: [
-      pose(0, "anticipation"),
-      pose(130, "uppercut"),
-      pose(310, "overhead"),
-      pose(385, "idle"),
-    ],
-    offsets: [
-      offset(0, 0),
-      offset(80, -2),
-      offset(130, 22),
-      offset(218, 26, -23),
-      offset(420, 30),
-    ],
-    strikes: [
-      strike(
-        "sword",
-        130,
-        arc(56, -65, 59, 79, 110, -120, 13),
-        42,
-        12,
-        point(37, -80),
-        95,
-        30,
-        400,
-      ),
-    ],
-    comboNext: "sword-spin",
-  },
-  {
-    id: "sword-spin",
-    weapon: "sword",
-    label: "旋斩",
-    duration: 680,
-    poses: [
-      pose(0, "overhead"),
-      pose(205, "slash"),
-      pose(315, "uppercut"),
-      pose(390, "downslash"),
-      pose(590, "idle"),
-    ],
-    offsets: [
-      offset(0, 0),
-      offset(110, -8),
-      offset(205, 10),
-      offset(375, 30),
-      offset(680, 32),
-    ],
-    strikes: [
-      strike(
-        "sword",
-        205,
-        arc(0, -58, 126, 49, -150, 208, 0),
-        24,
-        10,
-        point(8, 0),
-        45,
-        20,
-        320,
-      ),
-      strike(
-        "sword",
-        390,
-        arc(0, -61, 135, 58, 185, -173, -8),
-        30,
-        12,
-        point(64, 0),
-        85,
-        32,
-        420,
-      ),
-    ],
-    comboNext: "sword-slash",
-  },
-  {
-    id: "fist-jab",
-    weapon: "fist",
-    label: "直拳",
-    duration: 250,
-    poses: [pose(0, "anticipation"), pose(65, "straight"), pose(182, "idle")],
-    offsets: [offset(0, 0), offset(42, -4), offset(65, 18), offset(250, 20)],
-    strikes: [
-      strike(
-        "fist",
-        65,
-        line(17, -67, 76, -62),
-        19,
-        11,
-        point(18, 0),
-        42,
-        23,
-        215,
-      ),
-    ],
-    comboNext: "fist-hook",
-  },
-  {
-    id: "fist-hook",
-    weapon: "fist",
-    label: "摆拳",
-    duration: 345,
-    poses: [pose(0, "anticipation"), pose(105, "hook"), pose(268, "idle")],
-    offsets: [offset(0, 0), offset(56, -6), offset(105, 23), offset(345, 25)],
-    strikes: [
-      strike(
-        "fist",
-        105,
-        curve(-13, -87, 132, -96, 76, -45),
-        29,
-        15,
-        point(29, 0),
-        65,
-        35,
-        270,
-      ),
-    ],
-    comboNext: "fist-uppercut",
-  },
-  {
-    id: "fist-uppercut",
-    weapon: "fist",
-    label: "升龙拳",
-    duration: 440,
-    poses: [pose(0, "anticipation"), pose(126, "uppercut"), pose(335, "idle")],
-    offsets: [
-      offset(0, 0),
-      offset(70, -4),
-      offset(126, 17),
-      offset(224, 28, -42),
-      offset(440, 32),
-    ],
-    strikes: [
-      strike(
-        "fist",
-        126,
-        curve(32, -24, 104, -70, 47, -146),
-        38,
-        16,
-        point(32, -100),
-        94,
-        33,
-        350,
-      ),
-    ],
-    comboNext: "fist-palm",
-  },
-  {
-    id: "fist-palm",
-    weapon: "fist",
-    label: "双掌推击",
-    duration: 530,
-    poses: [pose(0, "anticipation"), pose(190, "palm"), pose(430, "idle")],
-    offsets: [offset(0, 0), offset(130, -12), offset(190, 30), offset(530, 32)],
-    strikes: [
-      strike(
-        "fist",
-        190,
-        line(34, -66, 114, -62),
-        48,
-        23,
-        point(87, 0),
-        115,
-        47,
-        390,
-      ),
-    ],
-    comboNext: "fist-jab",
-  },
-];
+    comboNext:
+      index === 3 ? undefined : moveId(weapon, ((index + 1) % 3) as MoveIndex),
+  };
+}
+
+export const moves: readonly MoveDefinition[] = Object.entries(
+  profiles,
+).flatMap(([weapon, variants]) =>
+  indices.map((index) => createMove(weapon as Weapon, index, variants[index])),
+);
+
+/** The upstream frame ID allows comparing posture phases even when an atlas uses different names. */
+export function sampleSwingPose(move: MoveDefinition, age: number): SwingPose {
+  const elapsed = clamp(age, 0, move.duration);
+  const remainingWind = Math.max(0, move.wind - elapsed) / 1000;
+  const remainingAttack = Math.max(0, move.duration - elapsed) / 1000;
+  return move.swing.pose(remainingWind, remainingAttack) as SwingPose;
+}
 
 export function samplePose(move: MoveDefinition, age: number): Pose {
-  let current = move.poses[0].pose;
-  for (const key of move.poses) {
-    if (key.at > age) break;
-    current = key.pose;
-  }
-  return current;
+  return move.poseMap[sampleSwingPose(move, age)];
 }
 
 export function sampleOffset(move: MoveDefinition, age: number): Point {
-  const keys = move.offsets;
-  if (age <= keys[0].at) return point(keys[0].x, keys[0].y);
-  for (let i = 1; i < keys.length; i++) {
-    const from = keys[i - 1];
-    const to = keys[i];
-    if (age > to.at) continue;
-    const t = smooth(clamp((age - from.at) / (to.at - from.at)));
-    return point(mix(from.x, to.x, t), mix(from.y, to.y, t));
-  }
-  return point(keys[keys.length - 1].x, keys[keys.length - 1].y);
+  // Battle adds the difference of successive Swing.offset samples during wind-up, then holds position.
+  return point(move.swing.offset(clamp(age / move.wind)), 0);
 }
 
-/** Shared continuous trajectory. The collision and the drawable trail use identical coordinates. */
+/** The displayed weapon path, independent of the game's original reach envelope. */
 export function sampleTrajectory(
   trajectory: Trajectory,
   fraction: number,
@@ -384,9 +350,9 @@ export function sampleTrajectory(
         mix(trajectory.from.y, trajectory.to.y, t),
       );
     case "curve": {
-      const a = (1 - t) * (1 - t);
-      const b = 2 * t * (1 - t);
-      const c = t * t;
+      const a = (1 - t) * (1 - t),
+        b = 2 * t * (1 - t),
+        c = t * t;
       return point(
         a * trajectory.from.x + b * trajectory.control.x + c * trajectory.to.x,
         a * trajectory.from.y + b * trajectory.control.y + c * trajectory.to.y,
@@ -394,8 +360,8 @@ export function sampleTrajectory(
     }
     case "arc": {
       const angle = mix(trajectory.start, trajectory.end, t);
-      const x = Math.cos(angle) * trajectory.radiusX;
-      const y = Math.sin(angle) * trajectory.radiusY;
+      const x = Math.cos(angle) * trajectory.radiusX,
+        y = Math.sin(angle) * trajectory.radiusY;
       const rotation = trajectory.rotation ?? 0;
       return point(
         trajectory.center.x + x * Math.cos(rotation) - y * Math.sin(rotation),
@@ -405,255 +371,61 @@ export function sampleTrajectory(
   }
 }
 
-const samples = 64;
-
-function worldPoint(
-  trajectory: Trajectory,
-  fraction: number,
-  actor: Point,
-  dir: Direction,
-): Point {
-  const p = sampleTrajectory(trajectory, fraction);
-  return point(actor.x + p.x * dir, actor.y + p.y);
-}
-
 export function trajectoryPoints(
   strike: Strike,
   actor: Point,
-  dir: Direction,
+  dir: number,
 ): Point[] {
-  return Array.from({ length: samples + 1 }, (_, i) =>
-    worldPoint(strike.trajectory, i / samples, actor, dir),
-  );
+  return Array.from({ length: 65 }, (_, i) => {
+    const local = sampleTrajectory(strike.trajectory, i / 64);
+    return point(actor.x + local.x * dir, actor.y + local.y);
+  });
 }
 
-function distanceToSegmentSquared(target: Point, a: Point, b: Point): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const lengthSquared = dx * dx + dy * dy;
-  const along = lengthSquared
-    ? clamp(((target.x - a.x) * dx + (target.y - a.y) * dy) / lengthSquared)
-    : 0;
-  return (
-    (target.x - a.x - dx * along) ** 2 + (target.y - a.y - dy * along) ** 2
-  );
-}
-
+// Lab opponents stand on the same floor depth (original Battle's |dy| <= 51 is therefore satisfied).
+// Its target center is presented 60 pixels above the projected feet. Do not expand the blade's reach
+// by target radius: the upstream melee hit test compares fighter-center x and altitude difference z.
+const targetCenterHeight = 60;
+const altitudeLimit = 118;
 export function resolveHit(
   strike: Strike,
   actor: Point,
-  dir: Direction,
+  dir: number,
   target: Point,
-  targetRadius: number,
+  _targetRadius: number,
 ): boolean {
-  const path = trajectoryPoints(strike, actor, dir);
-  const radiusSquared = (strike.hitRadius + targetRadius) ** 2;
-  return path
-    .slice(1)
-    .some(
-      (p, i) => distanceToSegmentSquared(target, path[i], p) <= radiusSquared,
-    );
+  const dx = target.x - actor.x;
+  return (
+    dx * dir >= -strike.backReach &&
+    Math.abs(dx) <= strike.reach &&
+    Math.abs(actor.y - (target.y + targetCenterHeight)) <= altitudeLimit
+  );
 }
 
-/** Outline the actual swept capsule, including the segment joins. */
+/** Render the actual accepted target-center region, with the nominal trail dashed over it. */
 export function drawHitRange(
   ctx: CanvasRenderingContext2D,
   strike: Strike,
   actor: Point,
-  dir: Direction,
+  dir: number,
 ): void {
-  const path = trajectoryPoints(strike, actor, dir);
+  const left = actor.x - (dir < 0 ? strike.reach : strike.backReach);
+  const top = actor.y - targetCenterHeight - altitudeLimit;
+  const width = strike.reach + strike.backReach;
+  const height = altitudeLimit * 2;
   ctx.save();
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
+  ctx.fillStyle = "rgba(69, 211, 166, .11)";
+  ctx.fillRect(left, top, width, height);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(139, 255, 212, .58)";
+  ctx.strokeRect(left, top, width, height);
+  const path = trajectoryPoints(strike, actor, dir);
   ctx.beginPath();
   ctx.moveTo(path[0].x, path[0].y);
   path.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
-  ctx.lineWidth = strike.hitRadius * 2;
-  ctx.strokeStyle = "rgba(69, 211, 166, .22)";
-  ctx.stroke();
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "rgba(139, 255, 212, .82)";
+  ctx.strokeStyle = "rgba(255, 230, 148, .9)";
   ctx.setLineDash([5, 4]);
   ctx.stroke();
   ctx.restore();
-}
-
-// Use the original project's PixelFX color/light buffers for the new parameterized trail.
-// The effect is rendered at half the logical resolution and enlarged with nearest-neighbor sampling.
-let fxBuffer: HTMLCanvasElement | undefined;
-const fxFrame = createFrame(480, 270);
-let fxImage: ImageData | undefined;
-
-function paintPixels(
-  ctx: CanvasRenderingContext2D,
-  draw: (p: ReturnType<typeof painterFor>) => void,
-) {
-  if (!fxBuffer) {
-    fxBuffer = document.createElement("canvas");
-    fxBuffer.width = fxFrame.w;
-    fxBuffer.height = fxFrame.h;
-    fxImage = fxBuffer.getContext("2d")!.createImageData(fxFrame.w, fxFrame.h);
-  }
-  clearFrame(fxFrame);
-  draw(painterFor(fxFrame));
-  composite(fxFrame, fxImage!.data, null, 0.8);
-  fxBuffer.getContext("2d")!.putImageData(fxImage!, 0, 0);
-  ctx.save();
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(fxBuffer, 0, 0, fxFrame.w * 2, fxFrame.h * 2);
-  ctx.restore();
-}
-
-type Painter = ReturnType<typeof painterFor>;
-type Color = ReturnType<typeof hex>;
-const fxPoint = (p: Point) => point(p.x / 2, p.y / 2);
-
-function ribbon(
-  p: Painter,
-  path: Point[],
-  width: number,
-  colors: Color[],
-  opacity: number,
-  force: boolean,
-) {
-  // A taper from tail to leading edge gives a readable direction without changing the collision path.
-  // Stamp complete bands back-to-front so the core is not covered by later outer stamps.
-  for (let band = 0; band < colors.length; band++) {
-    const bandWidth = 1 - band * 0.22;
-    for (let i = 0; i < path.length; i++) {
-      const t = i / (path.length - 1 || 1);
-      const taper = Math.sin(Math.PI * t ** 1.7) ** (force ? 0.35 : 0.65);
-      const radius = Math.max(0.65, width * Math.max(0.08, taper) * bandWidth);
-      const q = path[i];
-      // Ordered dither at the rim matches the underlying PixelFX artwork.
-      p.ellipse(
-        q.x,
-        q.y,
-        radius,
-        radius,
-        colors[band],
-        opacity * (0.38 + 0.62 * t),
-      );
-    }
-  }
-}
-
-function speedLines(
-  p: Painter,
-  path: Point[],
-  color: Color,
-  opacity: number,
-  dir: Direction,
-) {
-  for (let i = 3; i < path.length; i += 9) {
-    const q = path[i];
-    const prev = path[i - 2];
-    const dx = q.x - prev.x;
-    const dy = q.y - prev.y;
-    const length = Math.hypot(dx, dy) || 1;
-    const side = i % 2 ? -1 : 1;
-    const shiftX = (-dy / length) * side * 6;
-    const shiftY = (dx / length) * side * 6;
-    p.line(
-      q.x + shiftX,
-      q.y + shiftY,
-      q.x + shiftX - dx * 4 - 2 * dir,
-      q.y + shiftY - dy * 4,
-      color,
-      opacity * 0.7,
-    );
-  }
-}
-
-export function drawTrajectory(
-  ctx: CanvasRenderingContext2D,
-  strike: Strike,
-  age: number,
-  actor: Point,
-  dir: Direction,
-): void {
-  if (age < 0 || age >= strike.effect.duration) return;
-  const life = age / strike.effect.duration;
-  const opacity = 1 - smooth(life);
-  // The strike event begins at the full contact pose. After contact the trail retracts and dissolves.
-  // This mirrors the contact-age technique used by Nightfall Blades' stock PixelFX effects.
-  const tail = smooth(clamp((life - 0.06) / 0.85));
-  const remaining = Math.max(2, Math.round(samples * (1 - tail)));
-  const path = Array.from({ length: remaining + 1 }, (_, i) =>
-    fxPoint(
-      worldPoint(strike.trajectory, mix(tail, 1, i / remaining), actor, dir),
-    ),
-  );
-  const colors = strike.effect.palette.map((c) => hex(c));
-  const force = strike.effect.style === "force";
-  const width = (strike.effect.width / 4) * (1 - life * 0.48);
-  paintPixels(ctx, (p) => {
-    const center = path[Math.floor(path.length * 0.68)];
-    p.glow(
-      center.x,
-      center.y,
-      width * (force ? 2.4 : 4.8),
-      colors[1],
-      opacity * (force ? 0.2 : 0.58),
-    );
-    ribbon(p, path, width, colors, opacity, force);
-    speedLines(p, path, colors[2], opacity, dir);
-    // Sword leaves a thin bright edge; fists carry a broad warm pulse across the contact path.
-    if (force) {
-      const tip = path[path.length - 1];
-      const radius = 3 + (life * strike.effect.width) / 2;
-      p.ellipse(tip.x, tip.y, radius * 0.52, radius, colors[2], opacity * 0.24);
-      p.ring(tip.x, tip.y, radius, 1.4, colors[3], opacity * 0.63);
-    } else {
-      for (let i = 1; i < path.length; i += 2) {
-        const a = path[i - 1];
-        const b = path[i];
-        p.line(a.x, a.y, b.x, b.y, colors[colors.length - 1], opacity * 0.83);
-      }
-    }
-  });
-}
-
-export function drawImpact(
-  ctx: CanvasRenderingContext2D,
-  strike: Strike,
-  age: number,
-  target: Point,
-  dir: Direction,
-): void {
-  const life = age / 250;
-  if (life < 0 || life >= 1) return;
-  const x = target.x / 2;
-  const y = target.y / 2;
-  const colors = strike.effect.palette.map((c) => hex(c));
-  const opacity = 1 - life;
-  const force = strike.effect.style === "force";
-  paintPixels(ctx, (p) => {
-    p.glow(
-      x,
-      y,
-      (force ? 16 : 20) * (1 + life * 0.5),
-      colors[2],
-      opacity * 0.7,
-    );
-    p.disc(x, y, (force ? 8 : 4) * opacity, colors[3], opacity);
-    const radius = (force ? 8 : 5) + life * (force ? 24 : 19);
-    p.ring(x, y, radius, 1.5, colors[2], opacity * 0.75);
-    const fragments = force ? 8 : 12;
-    for (let i = 0; i < fragments; i++) {
-      const a = (Math.PI * 2 * i) / fragments + 0.22;
-      const distance = ((i % 3) + 2) * (5 + life * 9);
-      const dx = Math.cos(a) * distance * dir;
-      const dy = Math.sin(a) * distance;
-      p.line(
-        x + dx * 0.54,
-        y + dy * 0.54,
-        x + dx,
-        y + dy,
-        colors[i % 2 ? 2 : 3],
-        opacity,
-      );
-    }
-  });
 }

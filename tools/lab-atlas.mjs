@@ -2,9 +2,95 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import sharp from "sharp";
 
+const weapon = process.argv[2] ?? "fist";
+assert(["fist", "sword"].includes(weapon), "Expected fist or sword");
+const output = `public/art/lab/${weapon}.png`;
+
+// Long straight swords can project into the adjoining column. When given a
+// source sheet, separate its eight alpha-connected figures and repack them
+// with transparent gaps before calculating the normal atlas rectangles.
+async function repack(source) {
+  const { data, info } = await sharp(source)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const { width, height } = info;
+  const size = width * height;
+  const ids = new Int32Array(size);
+  const queue = new Int32Array(size);
+  const components = [];
+  let id = 0;
+  for (let i = 0; i < size; i++) {
+    if (ids[i] || data[4 * i + 3] <= 5) continue;
+    let read = 0;
+    let count = 1;
+    let left = width;
+    let top = height;
+    let right = 0;
+    let bottom = 0;
+    ids[i] = ++id;
+    queue[0] = i;
+    while (read < count) {
+      const p = queue[read++];
+      const x = p % width;
+      const y = Math.floor(p / width);
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + 1);
+      bottom = Math.max(bottom, y + 1);
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++)
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++) {
+          const q = ny * width + nx;
+          if (!ids[q] && data[4 * q + 3] > 5) {
+            ids[q] = id;
+            queue[count++] = q;
+          }
+        }
+    }
+    if (count > size / 200) components.push({ id, left, top, right, bottom });
+  }
+  assert.equal(components.length, 8, "Expected eight separated character silhouettes");
+  components.sort((a, b) => a.top + a.bottom - b.top - b.bottom);
+  const rows = [components.slice(0, 4), components.slice(4)].map((row) =>
+    row.sort((a, b) => a.left - b.left),
+  );
+  const gap = 12;
+  const rowHeight = rows.map((row) =>
+    Math.max(...row.map((r) => r.bottom - r.top)),
+  );
+  const packedWidth = Math.max(
+    ...rows.map((row) => row.reduce((sum, r) => sum + r.right - r.left + gap, gap)),
+  );
+  const packedHeight = rowHeight[0] + rowHeight[1] + 3 * gap;
+  const packed = Buffer.alloc(packedWidth * packedHeight * 4);
+  let y = gap;
+  for (const [rowIndex, row] of rows.entries()) {
+    let x = gap;
+    for (const r of row) {
+      const destY = y + rowHeight[rowIndex] - (r.bottom - r.top);
+      for (let sy = r.top; sy < r.bottom; sy++)
+        for (let sx = r.left; sx < r.right; sx++) {
+          const pixel = sy * width + sx;
+          if (ids[pixel] !== r.id) continue;
+          const dest = ((destY + sy - r.top) * packedWidth + x + sx - r.left) * 4;
+          data.copy(packed, dest, pixel * 4, pixel * 4 + 4);
+        }
+      x += r.right - r.left + gap;
+    }
+    y += rowHeight[rowIndex] + gap;
+  }
+  await sharp(packed, {
+    raw: { width: packedWidth, height: packedHeight, channels: 4 },
+  })
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toFile(output);
+}
+
+if (process.argv[3]) await repack(process.argv[3]);
+
 // Recover the true cells from the transparent bands rather than a fixed grid:
 // generated long punches and lunges can extend past their nominal column.
-const { data, info } = await sharp("public/art/lab/fist.png")
+const { data, info } = await sharp(output)
   .ensureAlpha()
   .raw()
   .toBuffer({ resolveWithObject: true });
@@ -58,5 +144,5 @@ for (const [top, bottom] of rows) {
     ]);
   }
 }
-writeFileSync("src/lab/fist-atlas.json", JSON.stringify(frames) + "\n");
-console.log("Fist poses:", frames);
+writeFileSync(`src/lab/${weapon}-atlas.json`, JSON.stringify(frames) + "\n");
+console.log(`${weapon} poses:`, frames);
